@@ -162,8 +162,8 @@ func tlsSteps(sc *godog.ScenarioContext, sut *tlsIngressSUT) {
 		return nil
 	})
 	sc.Step(`^the tls part has a cert file but no key file$`, func() error {
-		sut.proxy.problem = "cert app needs both cert and key"
-		sut.listenTLS, sut.tlsCert = "  tls: { cert: app }\n", "  app: { cert: ./tls/cert.pem }\n"
+		sut.proxy.problem = "cert app: key is read from { file: path }"
+		sut.listenTLS, sut.tlsCert = "  tls: { cert: app }\n", "  app: { cert: { file: ./tls/cert.pem } }\n"
 		return nil
 	})
 
@@ -316,7 +316,7 @@ func newTLSIngressSUT(root *proxySUT, vendors *vendorsSUT, app *appSUT, otlp *ot
 // useAppCertificate turns on TLS on the proxy port, with the certificate
 // named app, whose files are tls/cert.pem and tls/key.pem.
 func (sut *tlsIngressSUT) useAppCertificate() {
-	sut.listenTLS, sut.tlsCert = "  tls: { cert: app }\n", "  app: { cert: ./tls/cert.pem, key: ./tls/key.pem }\n"
+	sut.listenTLS, sut.tlsCert = "  tls: { cert: app }\n", "  app: { cert: { file: ./tls/cert.pem }, key: { file: ./tls/key.pem } }\n"
 }
 
 // AddSteps adds the steps of the TLS ingress.

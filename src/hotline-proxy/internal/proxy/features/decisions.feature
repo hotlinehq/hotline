@@ -223,15 +223,13 @@ Feature: The code still follows the decision log
 
   Rule: Behaviour of the proxy
 
-    Scenario Outline: listeners and slice-1. Old sections and unknown fields only give warnings
+    Scenario Outline: listeners and slice-1. Unknown fields only give warnings
       Given a config file where <problem>
       When the proxy loads it
       Then the proxy starts and logs a warning naming <name>
 
       Examples:
         | problem                                        | name          |
-        | the config still has a listen section          | listen        |
-        | the config still has an issuers section        | issuers       |
         | a field name has a typo, such as tlsOrigintion | tlsOrigintion |
 
     Scenario: slice-1. No forwarding headers are added

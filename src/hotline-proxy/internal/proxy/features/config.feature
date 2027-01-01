@@ -138,10 +138,10 @@ Feature: Loading the config file
       | an exporter's endpoint has a query                   |
       | an exporter's endpoint has a user name in it         |
       | an exporter sets tls on a plain http:// endpoint     |
-      | an exporter sets tls.cert without tls.key            |
+      | an exporter's tls.cert is not in certs               |
       | an exporter's tls.ca file does not exist             |
       | an exporter's tls.ca file holds no certificate       |
-      | an exporter's tls.cert file does not exist           |
+      | a certificate's file does not exist                  |
       | an exporter's header is neither a value, a file nor an env |
       | an exporter's header secret file does not exist      |
       | an exporter's header environment variable is not set |
@@ -190,10 +190,6 @@ Feature: Loading the config file
       | the not-passed entry has an apis list                 | apis          |
       | a field name has a typo, such as tlsOrigintion        | tlsOrigintion |
       | an integration changes tlsOrigination of an api it names | tlsOrigination |
-      | the config still has an admin section                 | --admin-address |
-      | the config still has a listen section                 | listen        |
-      | the config still has an issuers section               | issuers       |
-      | the telemetry section still has pprof turned on       | telemetry.pprof |
       | the config still has a version field                  | version       |
       | an exporter still sets protocol                       | protocol      |
       | an exporter without metrics sets temporality          | temporality   |

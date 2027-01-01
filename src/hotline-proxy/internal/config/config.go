@@ -24,10 +24,10 @@ type (
 )
 
 // Load reads the config file at path from files, with the specs and
-// overlays it names, and builds each api's spec with an engine newEngine
-// makes.
-func Load(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool), newEngine spec.NewEngine) (*Config, error) {
-	return proxyconfig.Load(files, path, now, lookupEnv, BuildSpec(newEngine))
+// overlays it names and what secret stores keep, and builds each api's spec
+// with an engine newEngine makes.
+func Load(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool), readSecret proxyconfig.ReadSecret, newEngine spec.NewEngine) (*Config, error) {
+	return proxyconfig.Load(files, path, now, lookupEnv, readSecret, BuildSpec(newEngine))
 }
 
 // BuildSpec applies an api's overlays to its spec, in order, and parses

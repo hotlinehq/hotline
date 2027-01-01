@@ -235,7 +235,7 @@ export function certificate(value: unknown): Certificate {
   return {
     id: text(o['id']),
     name: text(o['name']),
-    settings: { cert: text(settings['cert']), key: text(settings['key']) },
+    settings: { cert: { file: text(settings['cert']) }, key: { file: text(settings['key']) } },
     version: count(o['version']),
     changedAt: text(o['changedAt']),
   };

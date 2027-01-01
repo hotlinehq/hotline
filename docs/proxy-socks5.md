@@ -6,7 +6,7 @@ For apps that reach the internet through a SOCKS5 proxy (RFC 1928) rather than a
 
 ```yaml
 certs:
-  shop: { cert: ./ca/shop.pem, key: ./ca/shop-key.pem }   # a certificate authority
+  shop: { cert: { file: ./ca/shop.pem }, key: { file: ./ca/shop-key.pem } }   # a certificate authority
 
 listeners:
   socks:

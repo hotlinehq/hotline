@@ -67,7 +67,7 @@ var _ = Describe("Files held in memory", func() {
 		sut := forNamedFiles()
 		sut.config += "records:\n  transform:\n    - labels:\n        zone: { env: ZONE, file: zone.txt }\n"
 		_, err := sut.Load()
-		Expect(err).To(MatchError(ContainSubstring("records.transform[0].labels.zone: line 16: a value is written out, or read from { file: path } or { env: NAME }")))
+		Expect(err).To(MatchError(ContainSubstring("records.transform[0].labels.zone: line 16: a value is written out, or read from { file: path }, { env: NAME } or { secretStore: name, path: path, field: name }")))
 	})
 })
 

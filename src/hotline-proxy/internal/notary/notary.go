@@ -442,11 +442,11 @@ func (n *Notary) close(ch *chain, last bool) {
 			n.batchCertificate, n.batchCertificateSent = n.readBatchCertificate(signer), false
 			n.batchCertificateAt, n.batchCertificateUID = now, ledger.NewRecordUID(now)
 		}
-		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
+		if a := signing.Authority; a != nil && a.Certificate != nil && now.After(a.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
 			// certificate; verify refuses these batches (Peter, 2026-11-26).
 			n.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
-				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
+				"cert", a.Name, "expired", a.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
 		}
 	}
 	if n.batchCertificate != nil && !n.batchCertificateSent {

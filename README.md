@@ -75,9 +75,9 @@ Every section the proxy reads, with each setting explained. Only one listener an
 # { file: path } or { env: NAME }.
 
 certs:                                  # certificate pairs, named, used by the listeners and the ledger
-  shop:     { cert: ./ca/shop.pem, key: ./ca/shop-key.pem }           # a certificate authority the proxy signs with
-  internal: { cert: ./ca/internal.pem, key: ./ca/internal-key.pem }   # an ordinary certificate
-  batches:  { cert: ./ca/batches.pem, key: ./ca/batches-key.pem }     # a certificate authority that vouches for the ledger's keys
+  shop:     { cert: { file: ./ca/shop.pem }, key: { file: ./ca/shop-key.pem } }           # a certificate authority the proxy signs with
+  internal: { cert: { file: ./ca/internal.pem }, key: { file: ./ca/internal-key.pem } }   # an ordinary certificate
+  batches:  { cert: { file: ./ca/batches.pem }, key: { file: ./ca/batches-key.pem } }     # a certificate authority that vouches for the ledger's keys
 
 listeners:                              # the ports and socket files apps reach the proxy on
   apps:                                 # forward proxy, Host header and vendor URL in path

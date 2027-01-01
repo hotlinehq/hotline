@@ -7,7 +7,7 @@ import (
 // ValidateWithoutMachine says what is wrong with the config at path in
 // files, away from the proxy that will run it, as the control plane does
 // before it hands a config out. It reads files, and touches nothing on the
-// machine it runs on: no environment variable, no other file, no folder.
+// machine it runs on: no environment variable, no other file, no folder, no secret store.
 // So an admin cannot learn about the control plane's server through a
 // config (Peter, 2026-12-21). files must then be NamedFiles, never a disk,
 // and build must touch nothing either.
@@ -15,7 +15,7 @@ import (
 // It never refuses a config Load may take on some machine. What only the
 // proxy's machine can tell is left to Load there: whether a certificate or
 // secret file is there and good, whether a folder can be written to, and
-// every setting read from { env: } or { file: }. Such a setting may be
+// every setting read from { env: }, { file: } or a secret store. Such a setting may be
 // checked together with others, so the whole section around it is left to
 // the proxy, and a warning names the section. A refused config has no
 // warnings.
@@ -40,14 +40,15 @@ type unknowns struct {
 	parts map[*yaml.Node]map[any]*yaml.Node
 }
 
-// add empties a reference, so its setting reads as one left out.
-func (u *unknowns) add(node *yaml.Node) {
+// add empties a reference, so its setting reads as one left out. counts
+// says whether the section it is in becomes unknown too.
+func (u *unknowns) add(node *yaml.Node, counts bool) {
 	if u.within == nil {
 		u.within = map[*yaml.Node]bool{}
 		u.parts = map[*yaml.Node]map[any]*yaml.Node{}
 	}
 	*node = yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Line: node.Line, Column: node.Column}
-	u.within[node] = true
+	u.within[node] = counts
 }
 
 // in says whether the part of the config at at holds an unknown value.

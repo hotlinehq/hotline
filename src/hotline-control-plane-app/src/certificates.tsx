@@ -186,7 +186,7 @@ function CertificateForm({ certificate, save, back }: CertificateFormProps): JSX
       aria-label="Certificate"
       onSubmit={(event) => {
         event.preventDefault();
-        run(() => save(name.trim(), { cert: cert.trim(), key: key.trim() }));
+        run(() => save(name.trim(), { cert: { file: cert.trim() }, key: { file: key.trim() } }));
       }}
     >
       {error !== undefined && <Problems error={error} />}

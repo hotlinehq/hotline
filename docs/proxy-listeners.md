@@ -26,9 +26,9 @@ A listener may name one `cert` for all its parts; a part's own `cert` wins. Whet
 
 ```yaml
 certs:
-  shop:     { cert: ./ca/shop.pem, key: ./ca/shop-key.pem }          # a certificate authority
-  capture:  { cert: ./ca/capture.pem, key: ./ca/capture-key.pem }    # the Mac app's authority
-  internal: { cert: ./certs/hotline-internal.pem, key: ./certs/hotline-internal-key.pem }  # a company certificate
+  shop:     { cert: { file: ./ca/shop.pem }, key: { file: ./ca/shop-key.pem } }          # a certificate authority
+  capture:  { cert: { file: ./ca/capture.pem }, key: { file: ./ca/capture-key.pem } }    # the Mac app's authority
+  internal: { cert: { file: ./certs/hotline-internal.pem }, key: { file: ./certs/hotline-internal-key.pem } }  # a company certificate
 
 listeners:
   laptop:                            # one cert for every part

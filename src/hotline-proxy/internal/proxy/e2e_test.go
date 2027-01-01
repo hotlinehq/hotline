@@ -90,21 +90,16 @@ type program struct {
 	untrusted string
 	proxyAddr string
 	// adminAddr is given to run as --admin-address, unless defaultAdmin
-	// leaves the flag out. configAdmin, when set, is an admin section the
-	// config still has, at that address.
+	// leaves the flag out.
 	adminAddr    string
 	defaultAdmin bool
 	// portOnly takes the program as started once its proxy port listens,
 	// while it may still be starting.
-	portOnly    bool
-	configAdmin string
-	taken       net.Listener
+	portOnly bool
+	taken    net.Listener
 	// tls makes the program's proxy port accept only TLS, with a
 	// certificate for hotline-proxy from the test certificate authority.
 	tls bool
-	// retiredPprofKey writes telemetry.pprof, which turned on the profile
-	// pages until 2026-12-29 and is now only warned about.
-	retiredPprofKey bool
 	// profileAddr, when set, starts the program with --profile-address.
 	profileAddr string
 	// env is added to the program's environment, such as SSL_CERT_FILE,
@@ -199,10 +194,6 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 	})
 	sc.Step(`^the program is started with --profile-address$`, func() error {
 		p.profileAddr = p.ports.take()
-		return nil
-	})
-	sc.Step(`^the telemetry section still has pprof turned on$`, func() error {
-		p.retiredPprofKey = true
 		return nil
 	})
 	sc.Step(`^GET (\S+) at the profile address answers (\d+)$`, func(path string, status int) error {
@@ -395,11 +386,6 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 	})
 	sc.Step(`^nothing listens on the config's proxy address$`, func() error { return nothingListens(p.proxyAddr) })
 	sc.Step(`^nothing listens at the admin port$`, func() error { return nothingListens(p.adminAddr) })
-	sc.Step(`^nothing listens at the config's admin port$`, func() error { return nothingListens(p.configAdmin) })
-	sc.Step(`^the config still names an admin port$`, func() error {
-		p.configAdmin = p.ports.take()
-		return nil
-	})
 	sc.Step(`^another program listens on the admin address$`, func() error {
 		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", p.adminAddr)
 		p.taken = l
@@ -903,7 +889,7 @@ func (p *program) config(validateOnly bool) string {
 		_ = os.WriteFile(filepath.Join(p.dir, "tls", "cert.pem"), []byte(certPEM(cert)), 0o600)
 		_ = os.WriteFile(filepath.Join(p.dir, "tls", "key.pem"), []byte(keyPEM(cert)), 0o600)
 		listenTLS = "    tls: { cert: app }\n"
-		certs = "  app: { cert: ./tls/cert.pem, key: ./tls/key.pem }\n"
+		certs = "  app: { cert: { file: ./tls/cert.pem }, key: { file: ./tls/key.pem } }\n"
 	}
 	if p.interception != nil {
 		_ = os.MkdirAll(filepath.Join(p.dir, "ca"), 0o750)
@@ -914,25 +900,18 @@ func (p *program) config(validateOnly bool) string {
 		} else {
 			listenTLS += "    connect: { cert: customer }\n"
 		}
-		certs += "  customer: { cert: ./ca/cert.pem, key: ./ca/key.pem }\n"
+		certs += "  customer: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }\n"
 	}
 	telemetry := ""
 	if p.console {
 		telemetry = "  - console: {}\n"
-	}
-	if p.retiredPprofKey {
-		telemetry += "telemetry:\n  pprof: true\n"
 	}
 	// The test vendor runs on this computer, an internal address, so the
 	// config allows internal IPs.
 	if certs != "" {
 		certs = "certs:\n" + certs
 	}
-	admin := ""
-	if p.configAdmin != "" {
-		admin = fmt.Sprintf("admin:\n  address: %q\n", "tcp://"+p.configAdmin)
-	}
-	return fmt.Sprintf(`%s%slisteners:
+	return fmt.Sprintf(`%slisteners:
   proxy:
     address: %q
 %sexporters:
@@ -953,7 +932,7 @@ integrations:
     apis: [test-vendor]
   - id: not-passed
     allowInternalIPs: true
-`, admin, certs, "tcp://"+p.proxyAddr, listenTLS, endpoint, telemetry)
+`, certs, "tcp://"+p.proxyAddr, listenTLS, endpoint, telemetry)
 }
 
 // configLabels are the hotline.config.version of each record, each checked

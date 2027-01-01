@@ -2,6 +2,7 @@ package proxy
 
 import (
 	proxyconfig "hotline-proxy-config"
+	"log/slog"
 	"time"
 
 	"hotline-proxy/internal/config"
@@ -25,8 +26,8 @@ type hourlyKeys struct {
 
 // newHourlyKeys is a vault whose keys name the service that service gives,
 // its first key made at now under cfg's signing settings.
-func newHourlyKeys(service func() string, cfg *config.Config, current func() *config.Config, now time.Time) hourlyKeys {
-	return hourlyKeys{vault: vault.New(keyLife, keysOf(service(), cfg.Ledger.Signing), now), config: current, service: service}
+func newHourlyKeys(service func() string, cfg *config.Config, current func() *config.Config, issuer vault.Issuer, logger *slog.Logger, now time.Time) hourlyKeys {
+	return hourlyKeys{vault: vault.New(keyLife, issuer, logger, keysOf(service(), cfg.Ledger.Signing), now), config: current, service: service}
 }
 
 // SignerAt is the vault's key to sign with at now.
@@ -37,9 +38,5 @@ func (k hourlyKeys) SignerAt(now time.Time) notary.Signer {
 // keysOf is how the vault makes keys for service under the config's
 // signing settings.
 func keysOf(service string, s proxyconfig.Signing) vault.HourlyKeys {
-	keys := vault.HourlyKeys{Service: service, Type: s.HourlyKeyType}
-	if s.Authority != nil {
-		keys.Authority = s.Authority.Certificate
-	}
-	return keys
+	return vault.HourlyKeys{Service: service, Type: s.HourlyKeyType, Authority: s.Authority}
 }

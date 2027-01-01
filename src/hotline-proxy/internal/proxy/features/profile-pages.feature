@@ -43,16 +43,6 @@ Feature: Profile pages at an address given on the command line
     When the program gets SIGTERM
     Then it exits with code 0
 
-  Scenario: A config that still turns them on is warned about, and serves none
-    telemetry.pprof turned them on until 2026-12-29.
-    Given a fake OTLP receiver
-    And the telemetry section still has pprof turned on
-    And the hotline-proxy program runs with integration test-shop for the test vendor
-    Then GET /debug/pprof/ on the admin port answers 404
-    And standard error says "--profile-address"
-    When the program gets SIGTERM
-    Then it exits with code 0
-
   Scenario: An address the program cannot listen on stops it at start
     Given a valid config file
     When hotline-proxy is run with "run --config hotline-proxy.yaml --profile-address nowhere"

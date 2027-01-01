@@ -263,7 +263,7 @@ func (s *learnedSUT) load(apis ...string) *config.Config {
 		text.WriteString("  " + name + ":\n    hosts: [" + hosts[name] + "]\n    spec: a.yaml\n")
 	}
 	files := proxyconfig.Named(map[string][]byte{"proxy.yaml": []byte(text.String()), "a.yaml": []byte("openapi: 3.2.0\ninfo: { title: a, version: '1' }\npaths: {}\n")})
-	loaded, err := config.Load(files, "proxy.yaml", s.now, func(string) (string, bool) { return "", false }, santhosh.NewEngine)
+	loaded, err := config.Load(files, "proxy.yaml", s.now, func(string) (string, bool) { return "", false }, nil, santhosh.NewEngine)
 	Expect(err).WithOffset(2).NotTo(HaveOccurred())
 	return loaded
 }

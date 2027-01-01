@@ -22,10 +22,6 @@ type Telemetry struct {
 type telemetryFile struct {
 	OTLP    *exporterFile `yaml:"otlp"`
 	Disable []string      `yaml:"disable"`
-	// Pprof turned on Go's profile pages until 2026-12-29, and is now only
-	// warned about: the command line serves them. Any value is read, so a
-	// config of then still loads.
-	Pprof any `yaml:"pprof"`
 }
 
 // OwnMetrics are the names of every metric the proxy sends about itself, so
@@ -66,7 +62,7 @@ func Matches(pattern, metric string) bool {
 
 // telemetry reads the telemetry section. Without one, or without its otlp
 // part, nothing of the proxy's own is sent, and that is a warning.
-func (l *loader) telemetry(f *telemetryFile) *Telemetry {
+func (l *loader) telemetry(f *telemetryFile, c certs) *Telemetry {
 	if f == nil || f.OTLP == nil {
 		l.warnings = append(l.warnings, "there is no telemetry section, so the proxy's own telemetry is not sent")
 		return nil
@@ -76,7 +72,7 @@ func (l *loader) telemetry(f *telemetryFile) *Telemetry {
 		l.problem("%s: queueFolder and queueDisk are for record exporters only", label)
 	}
 	t := &Telemetry{
-		Exporter: l.exporter(*f.OTLP),
+		Exporter: l.exporter(*f.OTLP, c),
 		// A data point a minute is what Grafana Cloud's standard pricing
 		// covers (Peter, 2026-11-01).
 		MetricInterval: l.interval(label, "metricInterval", f.OTLP.MetricInterval, time.Minute),

@@ -946,7 +946,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigList' }
-              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
       operationId: createProxyConfig
@@ -976,14 +976,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NewProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } } }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } } }
       responses:
         '201':
           description: The proxy config.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}:
     get:
@@ -999,7 +999,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: changeProxyConfig
@@ -1020,14 +1020,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ChangedProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificateIds: [0197f3a0-0000-7000-8000-00000000000e], version: 1 }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificateIds: [0197f3a0-0000-7000-8000-00000000000e], version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteProxyConfig
@@ -1058,7 +1058,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigVersionList' }
-              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}/rollout:
     get:
@@ -1092,7 +1092,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CertificateList' }
-              example: { certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }] }
+              example: { certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
       operationId: createCertificate
@@ -1109,14 +1109,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NewCertificate' }
-            example: { name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }
+            example: { name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }
       responses:
         '201':
           description: The certificate.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Certificate' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/certificates/{certificateId}:
     get:
@@ -1132,7 +1132,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Certificate' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: changeCertificate
@@ -1151,14 +1151,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ChangedCertificate' }
-            example: { name: Shop authority, settings: { cert: /etc/hotline/ca-2027.pem, key: /etc/hotline/ca-2027-key.pem }, version: 1 }
+            example: { name: Shop authority, settings: { cert: { file: /etc/hotline/ca-2027.pem }, key: { file: /etc/hotline/ca-2027-key.pem } }, version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Certificate' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca-2027.pem, key: /etc/hotline/ca-2027-key.pem }, version: 2, changedAt: '2027-01-01T13:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: { file: /etc/hotline/ca-2027.pem }, key: { file: /etc/hotline/ca-2027-key.pem } }, version: 2, changedAt: '2027-01-01T13:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteCertificate

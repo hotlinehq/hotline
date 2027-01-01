@@ -317,13 +317,13 @@ export class Hotline {
 
   // hasCertificate saves a certificate that proxy configs can share, and gives its id.
   async hasCertificate(name: string): Promise<string> {
-    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
+    const settings = { cert: { file: '/etc/hotline/ca.pem' }, key: { file: '/etc/hotline/ca-key.pem' } };
     return textAt(await this.call('/api/v1/certificates', { name, settings }), 'id');
   }
 
   // changesCertificate gives a certificate another name, as another admin does.
   async changesCertificate(id: string, name: string): Promise<void> {
-    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
+    const settings = { cert: { file: '/etc/hotline/ca.pem' }, key: { file: '/etc/hotline/ca-key.pem' } };
     const changed = await this.api.put(`/api/v1/certificates/${id}`, {
       data: { name, settings, version: 1 },
       headers: this.headers(),

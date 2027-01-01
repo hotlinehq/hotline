@@ -47,10 +47,11 @@ type Config[S any] struct {
 	// Listeners are the ports and socket files the proxy opens, by name;
 	// none, written as listeners: {}, makes the proxy idle.
 	Listeners []*Listener `reload:"live"`
-	// Certs are the named cert and key pairs of the certs section, each
-	// checked to match, used or not.
-	Certs     map[string]*TLS `reload:"live"`
-	Exporters []Exporter      `reload:"live"`
+	// SecretStores are the secret stores the config may read from, and
+	// Certs the entries of the certs section, each by name, used or not.
+	SecretStores map[string]*SecretStore `reload:"live"`
+	Certs        map[string]*Cert        `reload:"live"`
+	Exporters    []Exporter              `reload:"live"`
 	// FileExporters are the exporters that write calls to a local folder.
 	FileExporters []FileExporter `reload:"live"`
 	// Console, when set, prints every call to standard output.
@@ -195,10 +196,9 @@ type Ledger struct {
 // certificate the key signs itself, or Cert does when the config names one.
 type Signing struct {
 	HourlyKeyType string `reload:"live"`
-	// CertName is the name in certs of the authority, and Authority its
-	// certificates and key; both empty without one.
-	CertName  string `reload:"live"`
-	Authority *TLS   `reload:"live"`
+	// Authority signs the keys' certificates, or issues them; nil without
+	// one.
+	Authority *Cert `reload:"live"`
 }
 
 // Content says whether an integration's calls are kept in full, with every
@@ -261,15 +261,6 @@ const (
 // default first.
 func TraceFormats() []string {
 	return []string{string(TraceW3C), string(TraceB3), string(TraceXRay), string(TraceJaeger)}
-}
-
-// TLS is a certificate the proxy shows apps, or the certificate authority it signs them
-// with: the files it comes from, and the pair they held when the config
-// was loaded.
-type TLS struct {
-	CertFile    string           `reload:"live"`
-	KeyFile     string           `reload:"live"`
-	Certificate *tls.Certificate `reload:"live"`
 }
 
 // Exporter is the setup of one otlp exporter.
@@ -350,17 +341,11 @@ type API[S any] struct {
 
 // file is the config file's layout.
 type file struct {
-	// Listen and Certificate authorities are the old way to write ports and certificate authorities, read
-	// only to say they are ignored.
-	Listen  yaml.Node `yaml:"listen"`
-	Issuers yaml.Node `yaml:"issuers"`
-	// Admin is where the admin port was written until 2026-12-30, read
-	// only to say it is ignored.
-	Admin      yaml.Node                `yaml:"admin"`
-	Certs      map[string]*pairFile     `yaml:"certs"`
-	Listeners  map[string]*listenerFile `yaml:"listeners"`
-	Telemetry  *telemetryFile           `yaml:"telemetry"`
-	SpecChecks struct {
+	SecretStores map[string]*secretStoreFile `yaml:"secretStores"`
+	Certs        map[string]*certFile        `yaml:"certs"`
+	Listeners    map[string]*listenerFile    `yaml:"listeners"`
+	Telemetry    *telemetryFile              `yaml:"telemetry"`
+	SpecChecks   struct {
 		QueueMemory string `yaml:"queueMemory"`
 		// MaxRecordedErrors is a node, so that a value that is not a whole
 		// number is reported with the key's name.
@@ -456,16 +441,11 @@ type exporterFile struct {
 	Resource       map[string]string `yaml:"resource"`
 }
 
+// exporterTLSFile is the tls part of an exporter: a file of certificate
+// authorities to trust, and the name in certs of the certificate to show.
 type exporterTLSFile struct {
 	CA   string `yaml:"ca"`
 	Cert string `yaml:"cert"`
-	Key  string `yaml:"key"`
-}
-
-// pairFile names a certificate file and its key file.
-type pairFile struct {
-	Cert string `yaml:"cert"`
-	Key  string `yaml:"key"`
 }
 
 // apiRef is an api an integration names: just its name, or
@@ -530,15 +510,16 @@ type File struct {
 }
 
 // Load reads the config file at path in files, with every spec and overlay
-// it names from files too, and every certificate, key and secret file from
-// this machine's disk. All paths are relative to the folder of the config
-// file. A certificate that has expired by now is refused. build makes each
-// api's spec.
+// it names from files too, every certificate, key and secret file from
+// this machine's disk, and what secret stores keep with readSecret. All
+// paths are relative to the folder of the config file. A certificate that
+// has expired by now is refused. build makes each api's spec.
 //
 // A refused config comes back with only ConfigFiles and LocalFiles set,
-// next to the problems.
-func Load[S any](files Files, path string, now time.Time, lookupEnv func(string) (string, bool), build BuildSpec[S]) (*Config[S], error) {
-	m := &machine{lookupEnv: lookupEnv, now: now, read: map[string]fs.FileInfo{}}
+// next to the problems. One that is fine but for a secret store that is
+// down is refused with ErrSecretStoreDown, so the caller can try again.
+func Load[S any](files Files, path string, now time.Time, lookupEnv func(string) (string, bool), readSecret ReadSecret, build BuildSpec[S]) (*Config[S], error) {
+	m := &machine{lookupEnv: lookupEnv, readSecretStore: readSecret, now: now, read: map[string]fs.FileInfo{}}
 	c, err := load(files, path, m, build)
 	c.LocalFiles = m.read
 	return c, err
@@ -567,9 +548,25 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 		return refused, fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err)
 	}
 	l.resolve(&doc, nil)
+	// A store's own settings are never in a store, so the stores are read
+	// before what they keep.
+	var stores struct {
+		SecretStores map[string]*secretStoreFile `yaml:"secretStores"`
+	}
+	if err := doc.Decode(&stores); err != nil {
+		return refused, l.hide(fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err))
+	}
 	if len(doc.Content) > 0 {
 		l.unknowns.root = doc.Content[0]
 	}
+	c := &Config[S]{
+		Name:         filepath.Base(path),
+		NotPassed:    Settings{TLSOrigination: true, VendorTimeout: time.Minute},
+		integrations: map[string]*Integration[S]{},
+		probes:       map[string]Probe{},
+	}
+	c.SecretStores = l.secretStores(stores.SecretStores)
+	l.resolveStored(c.SecretStores)
 	var f file
 	if err := doc.Decode(&f); err != nil {
 		return refused, l.hide(fmt.Errorf("%w: %s is not valid YAML: %w", ErrInvalid, path, err))
@@ -587,31 +584,15 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 		}
 	}
 	specs := map[string]S{}
-	c := &Config[S]{
-		Name:         filepath.Base(path),
-		NotPassed:    Settings{TLSOrigination: true, VendorTimeout: time.Minute},
-		integrations: map[string]*Integration[S]{},
-		probes:       map[string]Probe{},
-	}
 	// Each integration's own settings, as the config writes them; the
 	// not-passed entry's fill the gaps once every entry is read.
 	traces := map[string]Trace{}
 	urlFull := map[string]bool{}
 	content := map[string]Content{}
 	byID := map[string]map[string]*API[S]{}
-	if f.Listen.Kind != 0 {
-		l.warnings = append(l.warnings, "listen is the old way to write ports and is ignored; write each port under listeners")
-	}
-	if f.Issuers.Kind != 0 {
-		l.warnings = append(l.warnings, "issuers is now called certs and is ignored")
-	}
-	if f.Admin.Kind != 0 {
-		// Only the command line sets the admin port (Peter, 2026-12-30),
-		// so a config of before still loads.
-		l.warnings = append(l.warnings, "admin is ignored: start the proxy with --admin-address")
-	}
-	c.Certs = l.certs(f.Certs)
-	c.Listeners = l.listeners(f.Listeners, c.Certs)
+	certs := l.certs(f.Certs, c.SecretStores)
+	c.Certs = certs.entries
+	c.Listeners = l.listeners(f.Listeners, certs)
 	l.sameAddresses(c.Listeners)
 	// Only listeners: {} makes the proxy idle. A section that is missing or
 	// has nothing after its name is more likely misspelt, or in a file still
@@ -639,7 +620,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 				if len(e.OTLP.Resource) > 0 {
 					l.problem("exporter %s: resource is no longer set per exporter: use records.transform labels", e.OTLP.Endpoint)
 				}
-				exporter := l.productExporter(*e.OTLP)
+				exporter := l.productExporter(*e.OTLP, certs)
 				if (exporter.Logs || exporter.Traces) && e.OTLP.QueueFolder == "" && e.OTLP.QueueDisk == "" {
 					// Every exporter of the records keeps a disk queue, so a
 					// busy collector costs no record and no batch loses its
@@ -662,14 +643,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 		}, "exporters", i)
 	}
 	l.section(func() { c.Records = l.records(f.Records.Transform) }, "records")
-	l.section(func() {
-		c.Telemetry = l.telemetry(f.Telemetry)
-		if f.Telemetry != nil && f.Telemetry.Pprof != nil {
-			// The profile pages were turned on here until 2026-12-29, so a
-			// config of then still loads (Peter, proxy health Q101).
-			l.warnings = append(l.warnings, "telemetry.pprof no longer serves the profile pages: start the proxy with --profile-address, and the setting is ignored")
-		}
-	}, "telemetry")
+	l.section(func() { c.Telemetry = l.telemetry(f.Telemetry, certs) }, "telemetry")
 	l.section(func() {
 		c.CheckQueueMemory = l.size("specChecks.queueMemory", f.SpecChecks.QueueMemory, 64<<20)
 		c.MaxRecordedErrors = l.maxRecordedErrors(f.SpecChecks.MaxRecordedErrors)
@@ -797,11 +771,14 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 	}
 	c.notPassed = settle(notPassed, false, nil, t)
 	c.apis, c.hosts = apis, hosts
-	l.section(func() { c.Ledger = l.ledger(f, c.Certs) }, "ledger")
+	l.section(func() { c.Ledger = l.ledger(f, certs) }, "ledger")
 	c.ConfigFiles = l.configRead
 	c.Warnings = l.warnings
-	if len(l.problems) > 0 {
+	switch {
+	case len(l.problems) > 0:
 		return refused, l.refusal()
+	case len(l.down) > 0:
+		return refused, errors.Join(l.down...)
 	}
 	c.Digest = l.digest()
 	c.Fingerprint = strings.TrimPrefix(c.Digest, "sha256:")[:12]
@@ -810,7 +787,7 @@ func load[S any](files Files, path string, m *machine, build BuildSpec[S]) (*Con
 
 // ledger reads the ledger section: a batch every 10 seconds or at 65,536
 // records unless set (Peter, 2026-11-16).
-func (l *loader) ledger(f file, certs map[string]*TLS) Ledger {
+func (l *loader) ledger(f file, c certs) Ledger {
 	out := Ledger{
 		Every:      l.interval("ledger.batch", "every", f.Ledger.Batch.Every, 10*time.Second),
 		MaxRecords: 65_536,
@@ -821,17 +798,16 @@ func (l *loader) ledger(f file, certs map[string]*TLS) Ledger {
 		}
 		out.MaxRecords = *n
 	}
-	out.Signing = l.signing(f, certs)
+	out.Signing = l.signing(f, c)
 	return out
 }
 
 // signing reads ledger.signing: the type of the hourly keys, and the
-// authority in certs that signs their certificates, if any. The authority
-// must be one, and the certificates in its file must each be signed by the
-// next, so a batch's authorities link up.
-func (l *loader) signing(f file, certs map[string]*TLS) Signing {
+// cert that signs their certificates, or a secret store that issues them,
+// if any.
+func (l *loader) signing(f file, c certs) Signing {
 	written := f.Ledger.Signing
-	out := Signing{HourlyKeyType: DefaultHourlyKeyType, CertName: written.Cert}
+	out := Signing{HourlyKeyType: DefaultHourlyKeyType}
 	if written.HourlyKeyType != nil {
 		out.HourlyKeyType = *written.HourlyKeyType
 		if !slices.Contains(HourlyKeyTypes(), out.HourlyKeyType) {
@@ -844,35 +820,30 @@ func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 	if out.HourlyKeyType == Ed25519 {
 		l.warnings = append(l.warnings, "ledger.signing: hourlyKeyType ed25519 may be forged later, as 256-bit elliptic curves are in doubt; "+DefaultHourlyKeyType+", the default, is not")
 	}
-	if written.Cert == "" {
-		return out
+	if written.Cert != "" {
+		out.Authority = l.signer("ledger.signing", written.Cert, c)
+		for e := out.Authority; e != nil; e = e.Fallback {
+			l.linked("ledger.signing", e)
+		}
 	}
-	t, known := certs[written.Cert]
-	switch {
-	case !known:
-		l.problem("ledger.signing names the cert %s, which is not in certs", written.Cert)
-		return out
-	case t == nil || t.Certificate == nil:
-		// The pair itself failed to load, which is already a problem.
-		return out
+	return out
+}
+
+// linked checks that the certificates of an authority's file are each
+// signed by the next, so a batch's authorities link up.
+func (l *loader) linked(label string, e *Cert) {
+	if e.Certificate == nil {
+		return
 	}
-	leaf := t.Certificate.Leaf
-	if !leaf.IsCA || leaf.KeyUsage != 0 && leaf.KeyUsage&x509.KeyUsageCertSign == 0 {
-		l.problem("ledger.signing: cert %s is not a certificate authority, so it cannot sign the hourly keys", written.Cert)
-		return out
-	}
-	chain := t.Certificate.Certificate
+	chain := e.Certificate.Certificate
 	for i := 0; i+1 < len(chain); i++ {
 		below, errBelow := x509.ParseCertificate(chain[i])
 		above, errAbove := x509.ParseCertificate(chain[i+1])
 		if errBelow != nil || errAbove != nil || below.CheckSignatureFrom(above) != nil {
-			l.problem("ledger.signing: in cert %s, certificate %d is not signed by certificate %d after it, so the authorities do not link up", written.Cert, i+1, i+2)
-			return out
+			l.problem("%s: in cert %s, certificate %d is not signed by certificate %d after it, so the authorities do not link up", label, e.Name, i+1, i+2)
+			return
 		}
 	}
-	l.warnWeakKey("ledger.signing", written.Cert, t)
-	out.Authority = t
-	return out
 }
 
 // warnWeakKey warns when a certificate in an authority's file has a key
@@ -880,13 +851,13 @@ func (l *loader) signing(f file, certs map[string]*TLS) Signing {
 // for anything it vouches for, so every certificate in the file counts.
 // It is a warning, not a refusal, as public issuers do not offer ML-DSA
 // authorities yet (Peter, 2026-12-04).
-func (l *loader) warnWeakKey(label, name string, t *TLS) {
-	for _, der := range t.Certificate.Certificate {
+func (l *loader) warnWeakKey(label string, e *Cert) {
+	for _, der := range e.Certificate.Certificate {
 		// A certificate that cannot be read is another check's problem.
 		c, err := x509.ParseCertificate(der)
 		if err == nil && StrengthOf(c.PublicKey).Weak {
 			l.warnings = append(l.warnings, fmt.Sprintf("%s: cert %s holds the %s key of %s, which could be forged later, as 256-bit elliptic curves are in doubt and RSA below 3072 bits is short; prefer ML-DSA, or P-384 or RSA 3072 until ML-DSA is offered",
-				label, name, StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
+				label, e.Name, StrengthOf(c.PublicKey).Name, c.Subject.CommonName))
 			return
 		}
 	}
@@ -918,9 +889,15 @@ type loader struct {
 	// and unknowns are then the values it would tell.
 	machine  *machine
 	unknowns unknowns
+	// stored are the references to what secret stores keep, sources where
+	// each value read from a reference came from, and down why stores that
+	// keep a value cannot answer.
+	stored   []storedValue
+	sources  map[position]source
+	down     []error
 	warnings []string
 	problems []error
-	// referenced are the values read from { env: } and { file: }, each
+	// referenced are the values read from a reference, each
 	// with the reference it came from, which problems show in its place.
 	referenced map[string]string
 	// configRead are the files the load read or tried to read from files,
@@ -930,7 +907,7 @@ type loader struct {
 	hashed     map[string][]byte
 }
 
-func (l *loader) exporter(f exporterFile) Exporter {
+func (l *loader) exporter(f exporterFile, c certs) Exporter {
 	label := "exporter " + f.Endpoint
 	e := Exporter{
 		Endpoint:      f.Endpoint,
@@ -962,10 +939,10 @@ func (l *loader) exporter(f exporterFile) Exporter {
 		if t.CA != "" && l.machine != nil {
 			e.CAs = l.authorities(label+": tls.ca", t.CA)
 		}
-		if (t.Cert == "") != (t.Key == "") {
-			l.problem("%s: tls needs both cert and key, or neither", label)
-		} else if t.Cert != "" {
-			e.Certificate = l.certificate(label+": tls", l.path(t.Cert), l.path(t.Key))
+		if t.Cert != "" {
+			if cert := l.shown(label+": tls", t.Cert, ", which the proxy does not show to a collector", c); cert != nil {
+				e.Certificate = cert.Certificate
+			}
 		}
 	}
 	return e
@@ -973,9 +950,9 @@ func (l *loader) exporter(f exporterFile) Exporter {
 
 // productExporter reads an exporter of the products: what exporter reads,
 // and which signals it gets.
-func (l *loader) productExporter(f exporterFile) Exporter {
+func (l *loader) productExporter(f exporterFile, c certs) Exporter {
 	label := "exporter " + f.Endpoint
-	e := l.exporter(f)
+	e := l.exporter(f, c)
 	signals := []string{"logs", "traces", "metrics"}
 	if f.Signals != nil {
 		signals = *f.Signals
@@ -1219,29 +1196,6 @@ func (l *loader) checks(label string, f *[]string) Parts {
 		p |= part
 	}
 	return p
-}
-
-func (l *loader) pair(label string, f *pairFile) *TLS {
-	if f.Cert == "" || f.Key == "" {
-		l.problem("%s needs both cert and key", label)
-		return nil
-	}
-	t := &TLS{CertFile: l.path(f.Cert), KeyFile: l.path(f.Key)}
-	t.Certificate = l.certificate(label, t.CertFile, t.KeyFile)
-	return t
-}
-
-// certificate reads a certificate and its key; nil without a machine, or
-// when they are refused.
-func (l *loader) certificate(label, certFile, keyFile string) *tls.Certificate {
-	if l.machine == nil {
-		return nil
-	}
-	cert, err := l.machine.readPair(label, certFile, keyFile)
-	if err != nil {
-		l.problems = append(l.problems, err)
-	}
-	return cert
 }
 
 // readConfigFile reads a spec or overlay from the load's files, once, and

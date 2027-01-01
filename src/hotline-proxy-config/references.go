@@ -12,7 +12,8 @@ import (
 
 // resolve replaces every value written as { env: NAME } or { file: path }
 // with what it names, anywhere in the config, before the config is read
-// (Peter, 2026-12-20). So any setting may be written out or read from the
+// (Peter, 2026-12-20), and collects those a secret store keeps, for
+// resolveStored. So any setting may be written out or read from the
 // environment or a file, and a config sent over the network needs no
 // secret in it. The config file itself keeps only the reference, so the
 // fingerprint covers names and paths, never the values they hold. A file
@@ -41,8 +42,13 @@ func (l *loader) resolve(node *yaml.Node, setting place) {
 			l.replace(node, setting, from, name)
 			return
 		}
-		if referenceShaped(node) {
-			l.problem("%s: line %d: a value is written out, or read from { file: path } or { env: NAME }", setting, node.Line)
+		if ref, isReference := storeReference(node); isReference {
+			ref.node, ref.setting = node, slices.Clone(setting)
+			l.stored = append(l.stored, ref)
+			return
+		}
+		if referenceShaped(node) && setting.last() != "issued" {
+			l.problem("%s: line %d: a value is written out, or read from { file: path }, { env: NAME } or { secretStore: name, path: path, field: name }", setting, node.Line)
 			return
 		}
 		for i := 0; i+1 < len(node.Content); i += 2 {
@@ -72,53 +78,193 @@ func reference(node *yaml.Node) (from, name string, isReference bool) {
 	return key, node.Content[1].Value, key == "env" || key == "file"
 }
 
-// referenceShaped says whether every key of node is env or file, each
-// with a plain value, as in { env: A, file: b }: a reference written wrong
-// rather than a section, such as an exporter's file: { path: ./out }.
-func referenceShaped(node *yaml.Node) bool {
+// storedValue is a reference to a field that a secret store keeps.
+type storedValue struct {
+	store, path, field string
+	// node is where the value goes, and setting its place.
+	node    *yaml.Node
+	setting place
+}
+
+// String is the reference as problems show it.
+func (s storedValue) String() string {
+	return "{ secretStore: " + s.store + ", path: " + s.path + ", field: " + s.field + " }"
+}
+
+// storeReference says whether node is { secretStore: name, path: path,
+// field: name }, and gives it.
+func storeReference(node *yaml.Node) (ref storedValue, isReference bool) {
+	parts := map[string]*string{"secretStore": &ref.store, "path": &ref.path, "field": &ref.field}
+	if len(node.Content) != 2*len(parts) {
+		return ref, false
+	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		if key := node.Content[i].Value; key != "env" && key != "file" || node.Content[i+1].Kind != yaml.ScalarNode {
+		part, known := parts[node.Content[i].Value]
+		if !known || node.Content[i+1].Kind != yaml.ScalarNode {
+			return ref, false
+		}
+		*part = node.Content[i+1].Value
+	}
+	return ref, ref.store != "" && ref.path != "" && ref.field != ""
+}
+
+// referenceShaped says whether node is a reference written wrong, such as
+// { env: A, file: b } or a secretStore with no path, rather than a
+// section, such as an exporter's file: { path: ./out }.
+func referenceShaped(node *yaml.Node) bool {
+	source := false
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i+1].Kind != yaml.ScalarNode {
+			return false
+		}
+		switch node.Content[i].Value {
+		case "env", "file", "secretStore":
+			source = true
+		case "path", "field":
+		default:
 			return false
 		}
 	}
-	return len(node.Content) > 0
+	return source
 }
 
-// replace puts the value a reference names in place of the reference, as
-// a value written out, so the setting reads it as it would read the same
-// value written in the file. Without a machine the value is unknown.
+// replace puts the value a reference names in place of the reference.
+// Without a machine the value is unknown.
 func (l *loader) replace(node *yaml.Node, setting place, from, name string) {
+	origin := source{text: "{ " + from + ": " + name + " }"}
 	if l.machine == nil {
-		l.unknowns.add(node)
+		l.unknown(node, setting, origin)
 		return
 	}
 	var value string
+	origin.known = true
 	switch from {
 	case "file":
 		data, err := l.machine.readSecret(l.path(name))
 		switch {
 		case errors.Is(err, errTooLarge):
 			l.problem("%s: the file %s holds more than %d bytes", setting, name, maxReferenced)
+			origin.known = false
 		case err != nil:
 			l.problem("%s: the file %s cannot be read", setting, name)
+			origin.known = false
 		}
 		// Secret files often end in a line break, which is not part of
 		// the value.
 		value = strings.TrimRight(string(data), "\r\n")
 	default:
-		var set bool
-		value, set = l.machine.lookupEnv(name)
-		if !set {
+		value, origin.known = l.machine.lookupEnv(name)
+		if !origin.known {
 			l.problem("%s: the environment variable %s is not set", setting, name)
 		}
 	}
-	l.remember(value, "{ "+from+": "+name+" }")
+	l.put(node, value, origin)
+}
+
+// resolveStored replaces the references that a secret store keeps the
+// value of, once the stores are known. A store that is down leaves its
+// values unknown, and the load is refused for that alone, unless something
+// else is wrong too.
+func (l *loader) resolveStored(stores map[string]*SecretStore) {
+	for _, ref := range l.stored {
+		origin := source{text: ref.String(), stored: true}
+		l.pathInStore(ref.setting.String()+": path", ref.path)
+		store, known := stores[ref.store]
+		switch {
+		case ref.setting.first() == "secretStores":
+			l.problem("%s: a secret store's own settings are read from { file: path } or { env: NAME }, not from a secret store", ref.setting)
+		case !known:
+			l.problem("%s names the secret store %s, which is not in secretStores", ref.setting, ref.store)
+		case l.machine != nil && store.OpenBao != nil:
+			fields, err := l.machine.readSecretStore(store, ref.path)
+			value, has := fields[ref.field]
+			switch {
+			case errors.Is(err, ErrSecretStoreDown):
+				l.down = append(l.down, err)
+			case err != nil:
+				l.problem("%s: %v", ref.setting, err)
+			case !has:
+				l.problem("%s: the secret at %s in the secret store %s has no field %s", ref.setting, ref.path, ref.store, ref.field)
+			default:
+				origin.known = true
+				l.put(ref.node, value, origin)
+				continue
+			}
+		}
+		l.unknown(ref.node, ref.setting, origin)
+	}
+}
+
+// put writes value into node, as a value written out, so the setting reads
+// it as it would read the same value written in the file.
+func (l *loader) put(node *yaml.Node, value string, origin source) {
+	l.remember(value, origin.text)
+	l.note(node, origin)
 	*node = yaml.Node{Kind: yaml.ScalarNode, Value: value, Line: node.Line, Column: node.Column}
 	// A value such as "null" or "~" would read as no value at all; it is
 	// what the reference holds, so it stays text.
 	if node.ShortTag() == "!!null" {
 		node.Tag = "!!str"
 	}
+}
+
+// unknown empties a reference whose value cannot be told here. A place
+// that takes only references says itself that it cannot know, so only the
+// others make their section unknown.
+func (l *loader) unknown(node *yaml.Node, setting place, origin source) {
+	l.note(node, origin)
+	l.unknowns.add(node, !onlyReferences(setting))
+}
+
+// source is where a value came from: the reference as written, whether a
+// secret store keeps it, and whether it could be read.
+type source struct {
+	text   string
+	stored bool
+	known  bool
+}
+
+// position is where in the config file a node is written. Reading the
+// config copies nodes, and a copy keeps its position.
+type position struct{ line, column int }
+
+// note notes where the value of node came from.
+func (l *loader) note(node *yaml.Node, origin source) {
+	if l.sources == nil {
+		l.sources = map[position]source{}
+	}
+	l.sources[position{node.Line, node.Column}] = origin
+}
+
+// sourceOf says where the value of node came from; not known for one that
+// is written out.
+func (l *loader) sourceOf(node yaml.Node) (origin source, known bool) {
+	at := target(&node)
+	origin, known = l.sources[position{at.Line, at.Column}]
+	return origin, known
+}
+
+// onlyReferences says whether a setting takes only references, as its
+// value must not be in the config: the cert and key of certs, and what the
+// proxy logs in to a secret store with.
+func onlyReferences(setting place) bool {
+	switch setting.last() {
+	case "cert", "key", "token", "secretId":
+		return setting.first() == "certs" && len(setting) == 3 || setting.first() == "secretStores"
+	}
+	return false
+}
+
+// secret reads a setting that takes only references: its value, and the
+// reference as problems show it. It is not ok when the value is missing or
+// unknown; only a missing one is a new problem.
+func (l *loader) secret(label string, node yaml.Node) (value, from string, ok bool) {
+	origin, known := l.sourceOf(node)
+	if !known {
+		l.problem("%s is read from { file: path } or { env: NAME }, or outside secretStores from { secretStore: name, path: path, field: name }", label)
+		return "", "", false
+	}
+	return target(&node).Value, origin.text, origin.known
 }
 
 // shortestHidden is the length from which a referenced value is hidden in

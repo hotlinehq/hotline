@@ -37,7 +37,7 @@ Feature: Listeners
     Scenario: One cert on the listener serves both tls and connect
       Given the certs are:
         """
-        shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
+        shop: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
         """
       And the listeners are:
         """
@@ -53,7 +53,7 @@ Feature: Listeners
     Scenario: tls with mode sign signs for the address when the app names no site
       Given the certs are:
         """
-        shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
+        shop: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
         """
       And the listeners are:
         """
@@ -67,7 +67,7 @@ Feature: Listeners
     Scenario: tls with mode sign on a socket file signs for localhost
       Given the certs are:
         """
-        shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
+        shop: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
         """
       And the listeners are:
         """
@@ -83,7 +83,7 @@ Feature: Listeners
     Scenario Outline: tls shows a fixed certificate by default, and with mode serve
       Given the certs are:
         """
-        team: { cert: ./tls/cert.pem, key: ./tls/key.pem }
+        team: { cert: { file: ./tls/cert.pem }, key: { file: ./tls/key.pem } }
         """
       And the listeners are:
         """
@@ -135,8 +135,8 @@ Feature: Listeners
     Scenario Outline: A listener that cannot work stops the proxy at start
       Given the certs are:
         """
-        shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
-        team: { cert: ./tls/cert.pem, key: ./tls/key.pem }
+        shop: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
+        team: { cert: { file: ./tls/cert.pem }, key: { file: ./tls/key.pem } }
         """
       And the listeners are:
         """
@@ -194,7 +194,7 @@ Feature: Listeners
     Scenario: A renewed sign certificate on tls is used without a restart
       Given the certs are:
         """
-        shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
+        shop: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
         """
       And the listeners are:
         """

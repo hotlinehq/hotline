@@ -89,7 +89,7 @@ func (s *batchSignatureSUT) forSignedBatch() {
 func (s *batchSignatureSUT) SignWithKeyType(keyType string) error {
 	at := time.UnixMicro(1_700_000_000_000_000)
 	keys := vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}
-	signer := vault.New(time.Hour, keys, at).Signer(keys, at)
+	signer := vault.New(time.Hour, nil, nil, keys, at).Signer(keys, at)
 	s.batch = ledger.Record{
 		Attrs: []attribute.KeyValue{attribute.String("hotline.batch.root", "sha256:00")},
 		At:    at, Observed: at,

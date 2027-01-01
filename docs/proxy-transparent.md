@@ -8,7 +8,7 @@ For programs that cannot be told about a proxy. A firewall on the same machine s
 
 ```yaml
 certs:
-  customer: { cert: ./ca/cert.pem, key: ./ca/key.pem }
+  customer: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
 listeners:
   sidecar:
     address: tcp://127.0.0.1:8444    # a port of its own: raw TLS cannot share the proxy port

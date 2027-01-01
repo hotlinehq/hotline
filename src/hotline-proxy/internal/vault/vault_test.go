@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/vault"
 )
@@ -157,7 +158,7 @@ func (s *vaultSUT) forVault() { s.forVaultOfKeyType("") }
 func (s *vaultSUT) forVaultOfKeyType(keyType string) {
 	s.start = time.UnixMicro(1_700_000_000_000_000)
 	s.keys = vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}
-	s.vault = vault.New(time.Hour, s.keys, s.start)
+	s.vault = vault.New(time.Hour, nil, nil, s.keys, s.start)
 }
 
 // Signer is the signer the vault gives at its start.
@@ -235,7 +236,7 @@ func (s *certificateSUT) forText(text string) { s.text = text }
 // forBatchCertificateMadeAt is the certificate of a vault's key made at
 // made.
 func (s *certificateSUT) forBatchCertificateMadeAt(made time.Time) {
-	s.text = vault.New(time.Hour, vault.HourlyKeys{Service: "hotline-proxy"}, made).Signer(vault.HourlyKeys{Service: "hotline-proxy"}, made).Certificate()
+	s.text = vault.New(time.Hour, nil, nil, vault.HourlyKeys{Service: "hotline-proxy"}, made).Signer(vault.HourlyKeys{Service: "hotline-proxy"}, made).Certificate()
 }
 
 // forCertificateSignedByAnotherKey is an Ed25519 certificate that a key
@@ -319,7 +320,7 @@ func selfMade(public, signer any) []byte {
 // authoritySUT is a vault whose keys a certificate authority signs, and
 // that authority, whole or broken.
 type authoritySUT struct {
-	authority *tls.Certificate
+	authority *proxyconfig.Cert
 	now       time.Time
 }
 
@@ -349,13 +350,13 @@ func (s *authoritySUT) forAuthorityHoldingKey(key any) {
 	if key == nil {
 		key = private
 	}
-	s.authority = &tls.Certificate{Certificate: [][]byte{der}, Leaf: leaf, PrivateKey: key}
+	s.authority = &proxyconfig.Cert{Name: "records", Certificate: &tls.Certificate{Certificate: [][]byte{der}, Leaf: leaf, PrivateKey: key}}
 }
 
 // Signer is the signer of a new vault under the authority.
 func (s *authoritySUT) Signer() vault.Signer {
 	keys := vault.HourlyKeys{Service: "hotline-proxy", Authority: s.authority}
-	return vault.New(time.Hour, keys, s.now).Signer(keys, s.now)
+	return vault.New(time.Hour, nil, nil, keys, s.now).Signer(keys, s.now)
 }
 
 // SignOneDigest signs one digest under the authority.
@@ -366,5 +367,5 @@ func (s *authoritySUT) SignOneDigest() error {
 
 // AuthorityCertificate is the authority's certificate as text.
 func (s *authoritySUT) AuthorityCertificate() string {
-	return base64.StdEncoding.EncodeToString(s.authority.Certificate[0])
+	return base64.StdEncoding.EncodeToString(s.authority.Certificate.Certificate[0])
 }

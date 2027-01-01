@@ -150,7 +150,7 @@ test('a config saved with many settings opens with each in its field, and change
         apps: { address: 'tcp://:8080', socks5: { cert: 'ours' } },
         web: { address: 'tcp://:8443', connect: { cert: 'ours', passthrough: ['a.example'] } },
       },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [
         {
           otlp: {
@@ -607,7 +607,7 @@ test('a saved config opens and reviews with nothing changed, whatever way it was
     {},
     {
       listeners: { apps: { address: 'tcp://:8443', cert: 'ours', connect: {}, tls: { mode: 'sign' } } },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [{ otlp: { ...toSource.otlp, h2c: true, headers: {} } }],
       telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322', h2c: true, compression: 'none' } },
       records: { transform: [{ labels: { a: '1' } }, { labels: { b: '2' } }] },
@@ -668,7 +668,7 @@ test('the last kind of record sent cannot be unticked, and read nothing keeps th
           transparent: { cert: 'ours', integration: shop, passthrough: ['a.example'] },
         },
       },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [toSource],
       telemetry: ownToSource,
     },
@@ -730,7 +730,7 @@ test('a label typed before comes back after it was read on the machine, and port
         apps: { address: 'tcp://:8080' },
         socks: { address: 'tcp://:1080', socks5: { cert: 'ours', ports: [] } },
       },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [toSource],
       telemetry: ownToSource,
       records: { transform: [{ labels: { 'service.name': 'shop' } }] },

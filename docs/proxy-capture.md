@@ -32,7 +32,7 @@ Hotline-Capture-Program: /usr/bin/curl
 
 ```yaml
 certs:
-  capture: { cert: ./ca/cert.pem, key: ./ca/key.pem }             # a certificate authority
+  capture: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }             # a certificate authority
 listeners:
   mac-calls:
     address: "unix://~/Library/Application Support/Hotline/capture.sock"   # the default Hotline uses on a Mac

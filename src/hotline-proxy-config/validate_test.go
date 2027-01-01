@@ -126,6 +126,7 @@ listeners:
 		Entry("the section is a reference", "listeners: { env: A }\nexporters: [{ console: {} }]\n"),
 		Entry("its only listener is a reference", "listeners: { proxy: { env: A } }\nexporters: [{ console: {} }]\n"),
 		Entry("the whole file is a reference", "{ env: A }\n"),
+		Entry("the whole file is a reference to a secret store", "{ secretStore: a, path: b, field: c }\n"),
 	)
 
 	DescribeTable("never refuses a config the proxy takes, when the setting is",
@@ -247,7 +248,7 @@ const everyMachineSetting = `listeners:
   proxy: { address: "tcp://127.0.0.1:0", cert: ours, connect: {} }
   shown: { address: "unix://~/hotline.sock", tls: { cert: ours } }
 certs:
-  ours: { cert: missing.crt, key: /etc/shadow }
+  ours: { cert: { file: missing.crt }, key: { file: /etc/shadow } }
 ledger: { signing: { cert: ours } }
 apis:
   a: { hosts: [a.example], spec: specs/a.yaml }
@@ -263,7 +264,7 @@ exporters:
       queueFolder: queue-two
       queueDisk: 64MiB
       headers: { authorization: { file: secret.txt } }
-      tls: { ca: /etc/passwd, cert: missing.crt, key: missing.key }
+      tls: { ca: /etc/passwd, cert: ours }
   - file: { path: calls }
 `
 
@@ -308,7 +309,7 @@ func (s *validateSUT) Warnings() []string {
 // LoadOnProxy loads the config as the proxy does, with its environment.
 func (s *validateSUT) LoadOnProxy() error {
 	lookup := func(name string) (string, bool) { v, set := s.env[name]; return v, set }
-	_, err := proxyconfig.Load(s.files(), s.path(), time.Now(), lookup, buildUnlessBroken)
+	_, err := proxyconfig.Load(s.files(), s.path(), time.Now(), lookup, noSecretStore, buildUnlessBroken)
 	return err
 }
 

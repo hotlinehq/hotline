@@ -3,7 +3,6 @@ package proxyconfig
 import (
 	"cmp"
 	"context"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"maps"
@@ -61,15 +60,15 @@ func (l *Listener) Shape() string {
 // the pair as it is, or with Sign set, a certificate signed with it for
 // whatever name the app calls.
 type ListenerTLS struct {
-	Cert *TLS `reload:"live"`
-	Sign bool `reload:"live"`
+	Cert *Cert `reload:"live"`
+	Sign bool  `reload:"live"`
 }
 
 // Connect is the CONNECT part of a listener: the certificate authority that signs the
 // certificate shown for each vendor host inside a tunnel, and the sites
 // relayed untouched.
 type Connect struct {
-	Authority   *TLS        `reload:"live"`
+	Authority   *Cert       `reload:"live"`
 	Passthrough Passthrough `reload:"live"`
 }
 
@@ -167,59 +166,34 @@ func (l *loader) part(label string, node yaml.Node, f any) bool {
 	return true
 }
 
-// certs reads the certs section: named cert and key pairs, each checked
-// to match and not to have expired. Whether a pair may sign is checked
-// where it is used.
-func (l *loader) certs(written map[string]*pairFile) map[string]*TLS {
-	certs := map[string]*TLS{}
-	for _, name := range slices.Sorted(maps.Keys(written)) {
-		l.section(func() {
-			if written[name] == nil {
-				l.problem("cert %s needs both cert and key", name)
-				return
-			}
-			certs[name] = l.pair("cert "+name, written[name])
-		}, "certs", name)
+// authority finds the cert a part signs with, its own or the listener's.
+func (l *loader) authority(label, own, listener string, c certs) *Cert {
+	name := l.named(label, own, listener)
+	if name == "" {
+		return nil
 	}
-	return certs
+	return l.signer(label, name, c)
 }
 
-// use finds the cert a part names, or the listener's, and checks that it
-// fits the mode: one that signs must be a certificate authority, and one
-// shown as it is must not be.
-func (l *loader) use(label, own, listener string, sign bool, certs map[string]*TLS) *TLS {
+// named is the name of the cert a part uses, its own or the listener's.
+func (l *loader) named(label, own, listener string) string {
 	name := cmp.Or(own, listener)
 	if name == "" {
 		l.problem("%s needs a cert, as cert: name, on it or on the listener", label)
-		return nil
 	}
-	t, known := certs[name]
-	switch {
-	case !known:
-		l.problem("%s names the cert %s, which is not in certs", label, name)
-		return nil
-	case t == nil || t.Certificate == nil:
-		// The pair itself failed to load, which is already a problem.
-		return t
-	}
-	leaf := t.Certificate.Leaf
-	authority := leaf.IsCA && (leaf.KeyUsage == 0 || leaf.KeyUsage&x509.KeyUsageCertSign != 0)
-	switch {
-	case sign && !authority:
-		l.problem("%s: cert %s is not a certificate authority, so it cannot sign; use it on tls, where it is shown as it is", label, name)
-	case !sign && authority:
-		l.problem("%s: cert %s is a certificate authority; write mode: sign to sign with it", label, name)
-	case sign:
-		l.warnWeakKey(label, name, t)
-	}
-	return t
+	return name
 }
 
 // listenerTLS reads a tls part: shown as it is unless mode is sign.
-func (l *loader) listenerTLS(label string, f tlsFile, listenerCert string, certs map[string]*TLS) *ListenerTLS {
-	t := &ListenerTLS{}
-	t.Sign = l.choose(label, tlsModeChoice(), f.Mode) == "sign"
-	t.Cert = l.use(label, f.Cert, listenerCert, t.Sign, certs)
+func (l *loader) listenerTLS(label string, f tlsFile, listenerCert string, c certs) *ListenerTLS {
+	t := &ListenerTLS{Sign: l.choose(label, tlsModeChoice(), f.Mode) == "sign"}
+	switch name := l.named(label, f.Cert, listenerCert); {
+	case name == "":
+	case t.Sign:
+		t.Cert = l.signer(label, name, c)
+	default:
+		t.Cert = l.shown(label, name, "; write mode: sign to sign with it", c)
+	}
 	return t
 }
 
@@ -324,7 +298,7 @@ func (l *loader) homeSocketPath(label, path string) string {
 }
 
 // listeners reads the listeners section, sorted by name.
-func (l *loader) listeners(written map[string]*listenerFile, certs map[string]*TLS) []*Listener {
+func (l *loader) listeners(written map[string]*listenerFile, c certs) []*Listener {
 	var all []*Listener
 	for _, name := range slices.Sorted(maps.Keys(written)) {
 		l.section(func() {
@@ -334,13 +308,13 @@ func (l *loader) listeners(written map[string]*listenerFile, certs map[string]*T
 				l.problem("%s needs an address, as tcp://host:port or unix://path", label)
 				return
 			}
-			all = append(all, l.listener(label, name, f, certs))
+			all = append(all, l.listener(label, name, f, c))
 		}, "listeners", name)
 	}
 	return all
 }
 
-func (l *loader) listener(label, name string, f *listenerFile, certs map[string]*TLS) *Listener {
+func (l *loader) listener(label, name string, f *listenerFile, c certs) *Listener {
 	li := &Listener{Name: name}
 	li.Network, li.Address = l.address(label, f.Address)
 	li.TCP = l.choose(label, protocolChoice(), f.Protocol) == "tcp"
@@ -381,32 +355,32 @@ func (l *loader) listener(label, name string, f *listenerFile, certs map[string]
 		l.warnings = append(l.warnings, label+": cert is not used, since the listener has no tls, connect, transparent, capture or socks5")
 	}
 	if hasTLS {
-		li.TLS = l.listenerTLS(label+": tls", tlsF, f.Cert, certs)
+		li.TLS = l.listenerTLS(label+": tls", tlsF, f.Cert, c)
 	}
 	if hasConnect {
 		l.signs(label+": connect", connectF.Mode)
 		li.Connect = &Connect{
-			Authority:   l.use(label+": connect", connectF.Cert, f.Cert, true, certs),
+			Authority:   l.authority(label+": connect", connectF.Cert, f.Cert, c),
 			Passthrough: l.passthrough(label+": connect", connectF.Passthrough),
 		}
 	}
 	if hasTransparent {
-		li.Transparent = l.transparent(label+": transparent", transparentF, f.Cert, certs)
+		li.Transparent = l.transparent(label+": transparent", transparentF, f.Cert, c)
 	}
 	if hasCapture {
-		li.Capture = l.capture(label+": capture", captureF, f.Cert, certs)
+		li.Capture = l.capture(label+": capture", captureF, f.Cert, c)
 	}
 	if hasSocks5 {
-		li.Socks5 = l.socks5(label+": socks5", socks5F, f.Cert, certs)
+		li.Socks5 = l.socks5(label+": socks5", socks5F, f.Cert, c)
 	}
 	return li
 }
 
-func (l *loader) transparent(label string, f transparentFile, listenerCert string, certs map[string]*TLS) *Transparent {
+func (l *loader) transparent(label string, f transparentFile, listenerCert string, c certs) *Transparent {
 	l.signs(label, f.Mode)
 	i := &Transparent{
 		Integration: f.Integration,
-		Authority:   l.use(label, f.Cert, listenerCert, true, certs),
+		Authority:   l.authority(label, f.Cert, listenerCert, c),
 		Passthrough: l.passthrough(label, f.Passthrough),
 		ECHRelay:    l.echRelay(label, f.ECH.Relay),
 	}
@@ -428,20 +402,20 @@ func (l *loader) echRelay(label string, names []string) []string {
 }
 
 // capture reads a capture part.
-func (l *loader) capture(label string, f captureFile, listenerCert string, certs map[string]*TLS) *Capture {
-	return &Capture{l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs)}
+func (l *loader) capture(label string, f captureFile, listenerCert string, c certs) *Capture {
+	return &Capture{l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, c)}
 }
 
 // socks5 reads a socks5 part: as a capture part, with the integration of
 // apps whose user name names no known one.
-func (l *loader) socks5(label string, f socks5File, listenerCert string, certs map[string]*TLS) *Socks5 {
-	return &Socks5{ByPort: l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, certs), Integration: f.Integration}
+func (l *loader) socks5(label string, f socks5File, listenerCert string, c certs) *Socks5 {
+	return &Socks5{ByPort: l.byPort(label, f.Cert, f.Mode, f.Passthrough, f.Ports, listenerCert, c), Integration: f.Integration}
 }
 
 // byPort reads the settings of a part that handles connections by port:
 // the certificate authority, the sites relayed untouched, and the ports
 // read as calls, 80 and 443 when left out.
-func (l *loader) byPort(label, cert, mode string, passthrough []string, written *[]int, listenerCert string, certs map[string]*TLS) ByPort {
+func (l *loader) byPort(label, cert, mode string, passthrough []string, written *[]int, listenerCert string, c certs) ByPort {
 	l.signs(label, mode)
 	ports := []int{80, 443}
 	if written != nil {
@@ -455,7 +429,7 @@ func (l *loader) byPort(label, cert, mode string, passthrough []string, written 
 		read[strconv.Itoa(port)] = true
 	}
 	return ByPort{
-		Authority:   l.use(label, cert, listenerCert, true, certs),
+		Authority:   l.authority(label, cert, listenerCert, c),
 		Passthrough: l.passthrough(label, passthrough),
 		ports:       read,
 	}

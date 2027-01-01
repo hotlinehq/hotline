@@ -553,7 +553,7 @@ Feature: Records a third party can trust
       Given a cert named batches in certs whose files do not exist
       And the config signs the hourly keys with the cert batches
       When the proxy loads the config
-      Then the config is refused with a message naming "cert batches"
+      Then the config is refused with a message naming "certs.batches.cert"
 
     Scenario: A key type the proxy does not make stops the proxy
       Given the config sets ledger signing hourlyKeyType rsa

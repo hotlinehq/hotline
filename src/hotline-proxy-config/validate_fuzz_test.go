@@ -41,6 +41,13 @@ exporters:
   - otlp: &a { endpoint: { env: A }, signals: [metrics], extra: &b { <<: *a } }
   - otlp: *b
 `), "http://c.example")
+	f.Add([]byte(`listeners: { proxy: { address: "tcp://127.0.0.1:0", cert: a, connect: {} } }
+secretStores:
+  main: { openbao: { address: { env: A }, login: { token: { env: T } } } }
+certs:
+  a: { issued: { secretStore: main, pkiMount: pki, pkiRole: { secretStore: main, path: p, field: f } }, fallback: b }
+  b: { cert: { file: c }, key: { secretStore: main, path: p, field: f } }
+`), "https://bao.example")
 	f.Fuzz(func(t *testing.T, config []byte, value string) {
 		path := filepath.Join(t.TempDir(), "hotline-proxy.yaml")
 		files := proxyconfig.Named(map[string][]byte{path: config, filepath.Join(filepath.Dir(path), "specs/a.yaml"): []byte("openapi: 3.2.0\n")})
@@ -52,7 +59,10 @@ exporters:
 			t.Fatalf("a refusal of another kind: %v", refusal)
 		}
 		everyVariable := func(string) (string, bool) { return value, true }
-		if _, err := proxyconfig.Load(files, path, time.Now(), everyVariable, buildUnlessBroken); err == nil {
+		everySecret := func(*proxyconfig.SecretStore, string) (map[string]string, error) {
+			return map[string]string{"f": value}, nil
+		}
+		if _, err := proxyconfig.Load(files, path, time.Now(), everyVariable, everySecret, buildUnlessBroken); err == nil {
 			t.Fatalf("the proxy takes a config the validation refuses: %v", refusal)
 		}
 	})

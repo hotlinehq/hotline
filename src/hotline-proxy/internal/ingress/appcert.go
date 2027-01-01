@@ -19,24 +19,16 @@ import (
 	"hotline-proxy/internal/onetime"
 )
 
-// certHolder is a certificate the proxy shows: its own, from listen.tls,
-// or the certificate authority it signs certificates for vendor hosts with, from
-// listen.connect. A reload puts a new one in; new connections get it, and
+// certHolder is the proxy's own certificate, which it shows as it is, from
+// listen.tls. A reload puts a new one in; new connections get it, and
 // connections already open keep the old one.
 type certHolder struct {
-	logger *slog.Logger
-	// taken is the log line for a new certificate in use.
-	taken   string
+	logger  *slog.Logger
 	current atomic.Pointer[tls.Certificate]
 }
 
-// newAppCert holds the proxy's own certificate, from listen.tls.
-func newAppCert(t *proxyconfig.TLS, logger *slog.Logger) *certHolder {
-	return newCertHolder(t, logger, "new TLS certificate in use")
-}
-
-func newCertHolder(t *proxyconfig.TLS, logger *slog.Logger, taken string) *certHolder {
-	c := &certHolder{logger: logger, taken: taken}
+func newCertHolder(t *proxyconfig.Cert, logger *slog.Logger) *certHolder {
+	c := &certHolder{logger: logger}
 	c.current.Store(t.Certificate)
 	return c
 }
@@ -60,12 +52,12 @@ func (c *certHolder) Get() *tls.Certificate {
 }
 
 // Set puts in the certificate of a new config, when it is another one.
-func (c *certHolder) Set(t *proxyconfig.TLS) {
+func (c *certHolder) Set(t *proxyconfig.Cert) {
 	if bytes.Equal(c.Get().Certificate[0], t.Certificate.Certificate[0]) {
 		return
 	}
 	c.current.Store(t.Certificate)
-	c.logger.Info(c.taken, "not_after", t.Certificate.Leaf.NotAfter)
+	c.logger.Info("new TLS certificate in use", "not_after", t.Certificate.Leaf.NotAfter)
 }
 
 // ServerLog routes the HTTP server's own log lines to the proxy's log, as

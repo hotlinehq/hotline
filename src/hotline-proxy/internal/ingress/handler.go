@@ -69,6 +69,8 @@ type Services struct {
 	Bodies tap.BodyPool
 	// Hashes makes the ledger's Hashes, reusing its writers.
 	Hashes record.Hashes
+	// Issuer has certificates issued by the secret stores.
+	Issuer Issuer
 	// Chains keeps the certificate Chains vendors showed, so each is built
 	// once and not on every call.
 	Chains evidence.KeptChains

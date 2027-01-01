@@ -53,10 +53,11 @@ var _ = Describe("A value read from the environment or a file", func() {
 		Expect(sut.Problem()).To(ContainSubstring("exporters[0].otlp.headers.x-key: the file big.txt holds more than 1048576 bytes"))
 	})
 
-	It("is watched for changes, and so is an exporter's client certificate", func() {
+	It("is watched for changes, and so are the files of a certificate", func() {
 		sut := forReferences()
 		sut.file("key.txt", "s3cret")
-		sut.exporter("otlp: { endpoint: https://collector.example, headers: { x-key: { file: key.txt } }, tls: { cert: client.crt, key: client.key } }")
+		sut.exporter("otlp: { endpoint: https://collector.example, headers: { x-key: { file: key.txt } }, tls: { cert: client } }")
+		sut.section("certs: { client: { cert: { file: client.crt }, key: { file: client.key } } }")
 		Expect(sut.Watched()).To(ConsistOf("key.txt", "client.crt", "client.key"))
 	})
 
@@ -82,6 +83,9 @@ func forReferences() *referencesSUT {
 }
 
 func (s *referencesSUT) exporter(line string) { s.exporters = "  - " + line + "\n" }
+
+// section adds a section to the config.
+func (s *referencesSUT) section(section string) { s.records += section + "\n" }
 
 // labels gives the records these labels.
 func (s *referencesSUT) labels(labels string) {
@@ -119,5 +123,8 @@ func (s *referencesSUT) load() (*proxyconfig.Config[string], error) {
 	build := func(name string, _ proxyconfig.File, _ []proxyconfig.File) (string, []string, error) {
 		return name, nil, nil
 	}
-	return proxyconfig.Load(files, filepath.Join(s.dir, "hotline-proxy.yaml"), time.Now(), lookup, build)
+	return proxyconfig.Load(files, filepath.Join(s.dir, "hotline-proxy.yaml"), time.Now(), lookup, noSecretStore, build)
 }
+
+// noSecretStore is a proxy whose config names no secret store.
+func noSecretStore(*proxyconfig.SecretStore, string) (map[string]string, error) { return nil, nil }

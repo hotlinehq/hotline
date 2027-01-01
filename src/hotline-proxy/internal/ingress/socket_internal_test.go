@@ -49,7 +49,7 @@ func load(listeners string) *config.Config {
 	path := filepath.Join(GinkgoT().TempDir(), "hotline-proxy.yaml")
 	text := "listeners:\n  " + listeners + "\nexporters:\n  - console: {}\n"
 	Expect(os.WriteFile(path, []byte(text), 0o600)).WithOffset(1).To(Succeed())
-	cfg, err := config.Load(config.Disk{}, path, time.Now(), func(string) (string, bool) { return "", false }, nil)
+	cfg, err := config.Load(config.Disk{}, path, time.Now(), func(string) (string, bool) { return "", false }, nil, nil)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return cfg
 }

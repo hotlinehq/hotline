@@ -54,10 +54,10 @@ func (h *Handler) NewListening(c *proxyconfig.Listener, l net.Listener, newServe
 	li := &Listening{Name: c.Name, shape: c.Shape(), listener: l, served: make(chan struct{})}
 	li.cfg.Store(c)
 	if c.TLS != nil {
-		li.tls = newTLSHolder(c.TLS, h.HostCertificates, h.Clock, h.Logger)
+		li.tls = newTLSHolder(c.TLS, h.signing())
 	}
-	if part, authority := signing(c); authority != nil {
-		li.signer, li.signs = newInterceptor(authority, h.HostCertificates, h.Clock, h.Logger), part
+	if part, authority := signsWith(c); authority != nil {
+		li.signer, li.signs = newInterceptor(authority, h.signing()), part
 	}
 	switch {
 	case c.Transparent != nil:
@@ -75,12 +75,12 @@ func (h *Handler) NewListening(c *proxyconfig.Listener, l net.Listener, newServe
 	return li
 }
 
-// signing names the part of a listener that signs certificates for apps,
+// signsWith names the part of a listener that signs certificates for apps,
 // connect, transparent, capture or socks5, and the certificate authority it signs with; no certificate authority
 // when the listener has none of them, or relays with protocol tcp. It is
 // the one place that asks which part a listener has for signing (Peter,
 // 2026-11-16, from the decomplect review).
-func signing(c *proxyconfig.Listener) (string, *proxyconfig.TLS) {
+func signsWith(c *proxyconfig.Listener) (string, *proxyconfig.Cert) {
 	switch {
 	case c.Connect != nil:
 		return "connect", c.Connect.Authority
@@ -92,6 +92,11 @@ func signing(c *proxyconfig.Listener) (string, *proxyconfig.TLS) {
 		return "socks5", c.Socks5.Authority
 	}
 	return "", nil
+}
+
+// signing is what the signers of every listener are made with.
+func (h *Handler) signing() signing {
+	return signing{issuer: h.Issuer, slots: h.HostCertificates, clock: h.Clock, logger: h.Logger}
 }
 
 // Serve starts taking connections.
@@ -151,8 +156,8 @@ func (li *Listening) Reload(c *proxyconfig.Listener) {
 	if li.tls != nil {
 		li.tls.Set(c.TLS)
 	}
-	if _, authority := signing(c); authority != nil {
-		li.signer.Authority.Set(authority)
+	if _, authority := signsWith(c); authority != nil {
+		li.signer.Set(authority)
 	}
 }
 
@@ -179,10 +184,14 @@ func NewHTTPServer(handler http.Handler, logger *slog.Logger) *http.Server {
 // by the listener's name and part.
 func (li *Listening) Certificates(at map[string]time.Time) {
 	if li.tls != nil {
-		at[li.Name+".tls"] = li.tls.NotAfter()
+		if end, known := li.tls.NotAfter(); known {
+			at[li.Name+".tls"] = end
+		}
 	}
 	if li.signer != nil {
-		at[li.Name+"."+li.signs] = li.signer.Authority.Get().Leaf.NotAfter
+		if end, known := li.signer.NotAfter(); known {
+			at[li.Name+"."+li.signs] = end
+		}
 	}
 }
 
