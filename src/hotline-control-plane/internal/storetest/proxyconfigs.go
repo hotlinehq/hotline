@@ -65,12 +65,12 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 		Expect(sut.ProxyConfigVersions(context.Background(), acme.ID, stage.ID, 9)).To(BeEmpty())
 	})
 
-	It("keeps the collectors and certificates of an organization, by kind and in the order of their names", func() {
+	It("keeps the parts of an organization, by kind and in the order of their names", func() {
 		sut := forProxyConfigs(empty())
 		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
-		grafana, tempo := sut.Part(acme, proxyconfigs.Collector, "Grafana"), sut.Part(acme, proxyconfigs.Collector, "Alloy")
+		grafana, tempo := sut.Part(acme, otherKind, "Grafana"), sut.Part(acme, otherKind, "Alloy")
 		shown := sut.Part(acme, proxyconfigs.Certificate, "Grafana")
-		sut.Part(bolt, proxyconfigs.Collector, "Grafana")
+		sut.Part(bolt, otherKind, "Grafana")
 
 		changed := grafana
 		changed.Name, changed.Version, changed.Settings = "Grafana EU", 2, map[string]any{"endpoint": "https://eu.grafana.example", "odd": "a\x00b ž"}
@@ -82,10 +82,10 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 	It("saves no version of a part that does not fit the others", func() {
 		sut := forProxyConfigs(empty())
 		acme := sut.Shops("Acme")
-		grafana := sut.Part(acme, proxyconfigs.Collector, "Grafana")
+		grafana := sut.Part(acme, otherKind, "Grafana")
 
 		Expect(sut.SavePart(context.Background(), acme.Admin, grafana, nil)).To(MatchError(proxyconfigs.ErrPartOldVersion))
-		Expect(sut.SavePart(context.Background(), acme.Admin, newPart(acme, proxyconfigs.Collector, "Grafana"), nil)).To(MatchError(proxyconfigs.ErrPartNameTaken))
+		Expect(sut.SavePart(context.Background(), acme.Admin, newPart(acme, otherKind, "Grafana"), nil)).To(MatchError(proxyconfigs.ErrPartNameTaken))
 		other := grafana
 		other.Kind, other.Version = proxyconfigs.Certificate, 2
 		Expect(sut.SavePart(context.Background(), acme.Admin, other, nil)).To(MatchError(proxyconfigs.ErrPartNotFound))
@@ -96,15 +96,15 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 	It("saves a change of a part with new versions of the configs that use it, or none of them", func() {
 		sut := forProxyConfigs(empty())
 		acme := sut.Shops("Acme")
-		grafana := sut.Part(acme, proxyconfigs.Collector, "Grafana")
+		grafana := sut.Part(acme, proxyconfigs.Certificate, "Grafana")
 		stage := newProxyConfig(acme, "stage", "env", "stage")
-		stage.Settings.Collectors = []proxyconfigs.Part{grafana}
+		stage.Settings.Certificates = []proxyconfigs.Part{grafana}
 		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, stage)).To(Succeed())
 
 		changed := grafana
 		changed.Version, changed.Settings = 2, map[string]any{"endpoint": "https://eu.grafana.example"}
 		next := stage
-		next.Version, next.Settings.Collectors = 2, []proxyconfigs.Part{changed}
+		next.Version, next.Settings.Certificates = 2, []proxyconfigs.Part{changed}
 		old := next
 		old.Version = 1
 		Expect(sut.SavePart(context.Background(), acme.Admin, changed, []proxyconfigs.ProxyConfig{old})).To(MatchError(proxyconfigs.ErrOldVersion))
@@ -120,15 +120,15 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 	It("deletes a part that no newest version of a config uses", func() {
 		sut := forProxyConfigs(empty())
 		acme, bolt := sut.Shops("Acme"), sut.Shops("Bolt")
-		grafana, shown := sut.Part(acme, proxyconfigs.Collector, "Grafana"), sut.Part(acme, proxyconfigs.Certificate, "Shown")
+		grafana, shown := sut.Part(acme, otherKind, "Grafana"), sut.Part(acme, proxyconfigs.Certificate, "Shown")
 		stage := newProxyConfig(acme, "stage", "env", "stage")
 		stage.Settings.Certificates = []proxyconfigs.Part{shown}
 		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, stage)).To(Succeed())
 
 		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Certificate, shown.ID)).To(MatchError(proxyconfigs.ErrPartInUse))
-		Expect(sut.DeletePart(context.Background(), bolt.Admin, bolt.ID, proxyconfigs.Collector, grafana.ID)).To(MatchError(proxyconfigs.ErrPartNotFound))
+		Expect(sut.DeletePart(context.Background(), bolt.Admin, bolt.ID, otherKind, grafana.ID)).To(MatchError(proxyconfigs.ErrPartNotFound))
 		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Certificate, grafana.ID)).To(MatchError(proxyconfigs.ErrPartNotFound), "of another kind")
-		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Collector, grafana.ID)).To(Succeed())
+		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, otherKind, grafana.ID)).To(Succeed())
 
 		Expect(sut.SaveProxyConfig(context.Background(), acme.Admin, withVersion(stage, 2, func(s *proxyconfigs.Settings) { s.Certificates = nil }))).To(Succeed())
 		Expect(sut.DeletePart(context.Background(), acme.Admin, acme.ID, proxyconfigs.Certificate, shown.ID)).To(Succeed(), "an older version of a config may use it")
@@ -200,13 +200,13 @@ func KeepsProxyConfigs(empty func() AccountsAndProxyConfigs) {
 		viewer := sut.User("zoe@acme.example")
 		sut.Join(acme.Organization, viewer, accounts.Viewer)
 		stage := sut.ProxyConfig(acme, "stage", "env", "stage")
-		grafana := sut.Part(acme, proxyconfigs.Collector, "Grafana")
+		grafana := sut.Part(acme, otherKind, "Grafana")
 
 		for by, why := range map[uuid.UUID]error{viewer.ID: accounts.ErrNotAdmin, bolt.Admin: accounts.ErrNotFound} {
 			Expect(sut.SaveProxyConfig(context.Background(), by, newProxyConfig(acme, "more", "env", "more"))).To(MatchError(why))
 			Expect(sut.DeleteProxyConfig(context.Background(), by, acme.ID, stage.ID)).To(MatchError(why))
-			Expect(sut.SavePart(context.Background(), by, newPart(acme, proxyconfigs.Collector, "more"), nil)).To(MatchError(why))
-			Expect(sut.DeletePart(context.Background(), by, acme.ID, proxyconfigs.Collector, grafana.ID)).To(MatchError(why))
+			Expect(sut.SavePart(context.Background(), by, newPart(acme, otherKind, "more"), nil)).To(MatchError(why))
+			Expect(sut.DeletePart(context.Background(), by, acme.ID, otherKind, grafana.ID)).To(MatchError(why))
 		}
 
 		Expect(sut.ProxyConfigs(context.Background(), acme.ID)).To(Equal([]proxyconfigs.ProxyConfig{stage}))
@@ -338,6 +338,10 @@ func newPart(of shops, kind proxyconfigs.Kind, name string) proxyconfigs.Part {
 		Settings: map[string]any{"endpoint": "https://collector.example", "n": 1.5},
 	}
 }
+
+// otherKind is a kind of part besides certificates, so that the tests show
+// a store keeps the kinds apart, as it would for one more.
+const otherKind proxyconfigs.Kind = "other"
 
 // Part stores one the test only needs to be there.
 func (s proxyConfigsSUT) Part(of shops, kind proxyconfigs.Kind, name string) proxyconfigs.Part {

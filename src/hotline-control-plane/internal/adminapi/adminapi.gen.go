@@ -24,9 +24,6 @@ const (
 	IntegrationsRead   Capability = "integrations:read"
 	IntegrationsWrite  Capability = "integrations:write"
 	MetricsRead        Capability = "metrics:read"
-	OtelStoragesDelete Capability = "otel-storages:delete"
-	OtelStoragesRead   Capability = "otel-storages:read"
-	OtelStoragesWrite  Capability = "otel-storages:write"
 	ProxiesRead        Capability = "proxies:read"
 	ProxyConfigsDelete Capability = "proxy-configs:delete"
 	ProxyConfigsRead   Capability = "proxy-configs:read"
@@ -172,28 +169,19 @@ type ChangedCertificate struct {
 	Version  int                 `json:"version"`
 }
 
-// ChangedOtelStorage defines model for ChangedOtelStorage.
-type ChangedOtelStorage struct {
-	Name     string              `json:"name"`
-	Settings OtelStorageSettings `json:"settings"`
-	Version  int                 `json:"version"`
-}
-
 // ChangedProxyConfig defines model for ChangedProxyConfig.
 type ChangedProxyConfig struct {
-	CertificateIds         *[]uuid.UUID     `json:"certificateIds,omitzero"`
-	Certs                  *ProxyCerts      `json:"certs,omitzero"`
-	Exporters              []ProxyExporter  `json:"exporters"`
-	Ledger                 *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners              ProxyListeners   `json:"listeners"`
-	Name                   string           `json:"name"`
-	OtelStorageIds         *[]uuid.UUID     `json:"otelStorageIds,omitzero"`
-	Records                *ProxyRecords    `json:"records,omitzero"`
-	SpecChecks             *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags                   *Tags            `json:"tags,omitzero"`
-	Telemetry              ProxyTelemetry   `json:"telemetry"`
-	TelemetryOtelStorageID *uuid.UUID       `json:"telemetryOtelStorageId,omitzero"`
-	Version                int              `json:"version"`
+	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
+	Certs          *ProxyCerts      `json:"certs,omitzero"`
+	Exporters      []ProxyExporter  `json:"exporters"`
+	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners      ProxyListeners   `json:"listeners"`
+	Name           string           `json:"name"`
+	Records        *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags           *Tags            `json:"tags,omitzero"`
+	Telemetry      ProxyTelemetry   `json:"telemetry"`
+	Version        int              `json:"version"`
 }
 
 // CreatedAPIKey defines model for CreatedApiKey.
@@ -417,12 +405,6 @@ type NewOrganization struct {
 	Name string `json:"name"`
 }
 
-// NewOtelStorage defines model for NewOtelStorage.
-type NewOtelStorage struct {
-	Name     string              `json:"name"`
-	Settings OtelStorageSettings `json:"settings"`
-}
-
 // NewPassword defines model for NewPassword.
 type NewPassword struct {
 	Password string `json:"password"`
@@ -431,18 +413,16 @@ type NewPassword struct {
 
 // NewProxyConfig defines model for NewProxyConfig.
 type NewProxyConfig struct {
-	CertificateIds         *[]uuid.UUID     `json:"certificateIds,omitzero"`
-	Certs                  *ProxyCerts      `json:"certs,omitzero"`
-	Exporters              []ProxyExporter  `json:"exporters"`
-	Ledger                 *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners              ProxyListeners   `json:"listeners"`
-	Name                   string           `json:"name"`
-	OtelStorageIds         *[]uuid.UUID     `json:"otelStorageIds,omitzero"`
-	Records                *ProxyRecords    `json:"records,omitzero"`
-	SpecChecks             *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags                   *Tags            `json:"tags,omitzero"`
-	Telemetry              ProxyTelemetry   `json:"telemetry"`
-	TelemetryOtelStorageID *uuid.UUID       `json:"telemetryOtelStorageId,omitzero"`
+	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
+	Certs          *ProxyCerts      `json:"certs,omitzero"`
+	Exporters      []ProxyExporter  `json:"exporters"`
+	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners      ProxyListeners   `json:"listeners"`
+	Name           string           `json:"name"`
+	Records        *ProxyRecords    `json:"records,omitzero"`
+	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags           *Tags            `json:"tags,omitzero"`
+	Telemetry      ProxyTelemetry   `json:"telemetry"`
 }
 
 // NewProxyToken defines model for NewProxyToken.
@@ -503,23 +483,6 @@ type OrganizationList struct {
 	Organizations []Organization `json:"organizations"`
 }
 
-// OtelStorage defines model for OtelStorage.
-type OtelStorage struct {
-	ChangedAt time.Time           `json:"changedAt"`
-	ID        uuid.UUID           `json:"id"`
-	Name      string              `json:"name"`
-	Settings  OtelStorageSettings `json:"settings"`
-	Version   int                 `json:"version"`
-}
-
-// OtelStorageList defines model for OtelStorageList.
-type OtelStorageList struct {
-	OtelStorages []OtelStorage `json:"otelStorages"`
-}
-
-// OtelStorageSettings The settings of an otlp exporter, as under `otlp` in an item of `exporters` in a proxy's config file. It needs an `endpoint`, or the reply is a `422`.
-type OtelStorageSettings map[string]any
-
 // PasswordLink defines model for PasswordLink.
 type PasswordLink struct {
 	EndsAt time.Time `json:"endsAt"`
@@ -552,21 +515,19 @@ type ProxyCerts map[string]any
 
 // ProxyConfig One version of a proxy config.
 type ProxyConfig struct {
-	Certificates           *[]Certificate   `json:"certificates,omitzero"`
-	Certs                  *ProxyCerts      `json:"certs,omitzero"`
-	Exporters              []ProxyExporter  `json:"exporters"`
-	ID                     uuid.UUID        `json:"id"`
-	Ledger                 *ProxyLedger     `json:"ledger,omitzero"`
-	Listeners              ProxyListeners   `json:"listeners"`
-	Name                   string           `json:"name"`
-	OtelStorages           *[]OtelStorage   `json:"otelStorages,omitzero"`
-	Records                *ProxyRecords    `json:"records,omitzero"`
-	SavedAt                time.Time        `json:"savedAt"`
-	SpecChecks             *ProxySpecChecks `json:"specChecks,omitzero"`
-	Tags                   Tags             `json:"tags"`
-	Telemetry              *ProxyTelemetry  `json:"telemetry,omitzero"`
-	TelemetryOtelStorageID *uuid.UUID       `json:"telemetryOtelStorageId,omitzero"`
-	Version                int              `json:"version"`
+	Certificates *[]Certificate   `json:"certificates,omitzero"`
+	Certs        *ProxyCerts      `json:"certs,omitzero"`
+	Exporters    []ProxyExporter  `json:"exporters"`
+	ID           uuid.UUID        `json:"id"`
+	Ledger       *ProxyLedger     `json:"ledger,omitzero"`
+	Listeners    ProxyListeners   `json:"listeners"`
+	Name         string           `json:"name"`
+	Records      *ProxyRecords    `json:"records,omitzero"`
+	SavedAt      time.Time        `json:"savedAt"`
+	SpecChecks   *ProxySpecChecks `json:"specChecks,omitzero"`
+	Tags         Tags             `json:"tags"`
+	Telemetry    *ProxyTelemetry  `json:"telemetry,omitzero"`
+	Version      int              `json:"version"`
 }
 
 // ProxyConfigList defines model for ProxyConfigList.
@@ -598,7 +559,7 @@ type ProxyCounts struct {
 	NotConnected int `json:"notConnected"`
 }
 
-// ProxyExporter One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`. A collector that many proxy configs share is an OTel storage of its own, named in `otelStorageIds`.
+// ProxyExporter One OpenTelemetry collector that gets the records, as an item of `exporters` in a proxy's config file: its settings are under `otlp`. The control plane sends records nowhere else, so a `file` or `console` exporter is refused with a `422`.
 type ProxyExporter map[string]any
 
 // ProxyLedger How proxies group records into signed batches, as `ledger` in a proxy's config file, such as `batch.every` and `signing.hourlyKeyType`.
@@ -884,16 +845,6 @@ type Operations interface {
 	InviteFirstAdmin(ctx context.Context, request InviteFirstAdminRequest) (NewInvitation, error)
 	// BecomeFirstAdmin answers POST /api/v1/organizations/{organizationId}/first-admin/me: Become the first admin
 	BecomeFirstAdmin(ctx context.Context, request BecomeFirstAdminRequest) error
-	// ListOtelStorages answers GET /api/v1/otel-storages: List the OTel storages
-	ListOtelStorages(ctx context.Context, request ListOtelStoragesRequest) (OtelStorageList, error)
-	// CreateOtelStorage answers POST /api/v1/otel-storages: Add an OTel storage
-	CreateOtelStorage(ctx context.Context, request CreateOtelStorageRequest) (OtelStorage, error)
-	// DeleteOtelStorage answers DELETE /api/v1/otel-storages/{otelStorageId}: Delete an OTel storage
-	DeleteOtelStorage(ctx context.Context, request DeleteOtelStorageRequest) error
-	// GetOtelStorage answers GET /api/v1/otel-storages/{otelStorageId}: See an OTel storage
-	GetOtelStorage(ctx context.Context, request GetOtelStorageRequest) (OtelStorage, error)
-	// ChangeOtelStorage answers PUT /api/v1/otel-storages/{otelStorageId}: Change an OTel storage
-	ChangeOtelStorage(ctx context.Context, request ChangeOtelStorageRequest) (OtelStorage, error)
 	// SetPassword answers POST /api/v1/password: Set a new password
 	SetPassword(ctx context.Context, request SetPasswordRequest) error
 	// ListProxies answers GET /api/v1/proxies: List the proxies
@@ -1193,31 +1144,6 @@ type BecomeFirstAdminRequest struct {
 	OrganizationID uuid.UUID
 }
 
-// ListOtelStoragesRequest is what a call of GET /api/v1/otel-storages holds.
-type ListOtelStoragesRequest struct {
-}
-
-// CreateOtelStorageRequest is what a call of POST /api/v1/otel-storages holds.
-type CreateOtelStorageRequest struct {
-	Body NewOtelStorage
-}
-
-// DeleteOtelStorageRequest is what a call of DELETE /api/v1/otel-storages/{otelStorageId} holds.
-type DeleteOtelStorageRequest struct {
-	OtelStorageID uuid.UUID
-}
-
-// GetOtelStorageRequest is what a call of GET /api/v1/otel-storages/{otelStorageId} holds.
-type GetOtelStorageRequest struct {
-	OtelStorageID uuid.UUID
-}
-
-// ChangeOtelStorageRequest is what a call of PUT /api/v1/otel-storages/{otelStorageId} holds.
-type ChangeOtelStorageRequest struct {
-	OtelStorageID uuid.UUID
-	Body          ChangedOtelStorage
-}
-
 // SetPasswordRequest is what a call of POST /api/v1/password holds.
 type SetPasswordRequest struct {
 	Body NewPassword
@@ -1408,11 +1334,6 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations", 201, readCreateOrganization, api.CreateOrganization)),
 		operation.WithSession(api.Session, "serverAdmin", operation.Reply("POST /api/v1/organizations/{organizationId}/first-admin", 201, readInviteFirstAdmin, api.InviteFirstAdmin)),
 		operation.WithSession(api.Session, "serverAdmin", operation.NoContent("POST /api/v1/organizations/{organizationId}/first-admin/me", readBecomeFirstAdmin, api.BecomeFirstAdmin)),
-		operation.WithSessionOrKey(api.APIKey, "otel-storages:read", api.Member, "viewer", operation.Reply("GET /api/v1/otel-storages", 200, readListOtelStorages, api.ListOtelStorages)),
-		operation.WithSessionOrKey(api.APIKey, "otel-storages:write", api.Member, "admin", operation.Reply("POST /api/v1/otel-storages", 201, readCreateOtelStorage, api.CreateOtelStorage)),
-		operation.WithSessionOrKey(api.APIKey, "otel-storages:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/otel-storages/{otelStorageId}", readDeleteOtelStorage, api.DeleteOtelStorage)),
-		operation.WithSessionOrKey(api.APIKey, "otel-storages:read", api.Member, "viewer", operation.Reply("GET /api/v1/otel-storages/{otelStorageId}", 200, readGetOtelStorage, api.GetOtelStorage)),
-		operation.WithSessionOrKey(api.APIKey, "otel-storages:write", api.Member, "admin", operation.Reply("PUT /api/v1/otel-storages/{otelStorageId}", 200, readChangeOtelStorage, api.ChangeOtelStorage)),
 		operation.NoContent("POST /api/v1/password", readSetPassword, api.SetPassword),
 		operation.WithSessionOrKey(api.APIKey, "proxies:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxies", 200, readListProxies, api.ListProxies)),
 		operation.WithSessionOrKey(api.APIKey, "proxy-configs:read", api.Member, "viewer", operation.Reply("GET /api/v1/proxy-configs", 200, readListProxyConfigs, api.ListProxyConfigs)),
@@ -1450,7 +1371,7 @@ var readListAPIKeys = operation.Request[ListAPIKeysRequest]()
 // readCreateAPIKey reads and checks a call of POST /api/v1/api-keys.
 var readCreateAPIKey = operation.Request[CreateAPIKeyRequest](
 	operation.Body(operation.Object(
-		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "otel-storages:read", "otel-storages:write", "otel-storages:delete", "certificates:read", "certificates:write", "certificates:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
+		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "certificates:read", "certificates:write", "certificates:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
 			func(v *NewAPIKey, x []Capability) { v.Capabilities = x }),
 		operation.Optional("endsAt", operation.DateTime(),
 			func(v *NewAPIKey, x *time.Time) { v.EndsAt = x }),
@@ -1850,47 +1771,6 @@ var readBecomeFirstAdmin = operation.Request[BecomeFirstAdminRequest](
 		func(v *BecomeFirstAdminRequest, x uuid.UUID) { v.OrganizationID = x }),
 )
 
-// readListOtelStorages reads and checks a call of GET /api/v1/otel-storages.
-var readListOtelStorages = operation.Request[ListOtelStoragesRequest]()
-
-// readCreateOtelStorage reads and checks a call of POST /api/v1/otel-storages.
-var readCreateOtelStorage = operation.Request[CreateOtelStorageRequest](
-	operation.Body(operation.Object(
-		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
-			func(v *NewOtelStorage, x string) { v.Name = x }),
-		operation.Required("settings", operation.AnyObject[OtelStorageSettings](),
-			func(v *NewOtelStorage, x OtelStorageSettings) { v.Settings = x }),
-	),
-		func(v *CreateOtelStorageRequest, x NewOtelStorage) { v.Body = x }),
-)
-
-// readDeleteOtelStorage reads and checks a call of DELETE /api/v1/otel-storages/{otelStorageId}.
-var readDeleteOtelStorage = operation.Request[DeleteOtelStorageRequest](
-	operation.RequiredPath("otelStorageId", operation.UUID(),
-		func(v *DeleteOtelStorageRequest, x uuid.UUID) { v.OtelStorageID = x }),
-)
-
-// readGetOtelStorage reads and checks a call of GET /api/v1/otel-storages/{otelStorageId}.
-var readGetOtelStorage = operation.Request[GetOtelStorageRequest](
-	operation.RequiredPath("otelStorageId", operation.UUID(),
-		func(v *GetOtelStorageRequest, x uuid.UUID) { v.OtelStorageID = x }),
-)
-
-// readChangeOtelStorage reads and checks a call of PUT /api/v1/otel-storages/{otelStorageId}.
-var readChangeOtelStorage = operation.Request[ChangeOtelStorageRequest](
-	operation.RequiredPath("otelStorageId", operation.UUID(),
-		func(v *ChangeOtelStorageRequest, x uuid.UUID) { v.OtelStorageID = x }),
-	operation.Body(operation.Object(
-		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
-			func(v *ChangedOtelStorage, x string) { v.Name = x }),
-		operation.Required("settings", operation.AnyObject[OtelStorageSettings](),
-			func(v *ChangedOtelStorage, x OtelStorageSettings) { v.Settings = x }),
-		operation.Required("version", operation.Integer(operation.Min(1)),
-			func(v *ChangedOtelStorage, x int) { v.Version = x }),
-	),
-		func(v *ChangeOtelStorageRequest, x ChangedOtelStorage) { v.Body = x }),
-)
-
 // readSetPassword reads and checks a call of POST /api/v1/password.
 var readSetPassword = operation.Request[SetPasswordRequest](
 	operation.Body(operation.Object(
@@ -1932,8 +1812,6 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x ProxyListeners) { v.Listeners = x }),
 		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
 			func(v *NewProxyConfig, x string) { v.Name = x }),
-		operation.Optional("otelStorageIds", operation.List(operation.UUID(), operation.MaxItems(100)),
-			func(v *NewProxyConfig, x *[]uuid.UUID) { v.OtelStorageIds = x }),
 		operation.Optional("records", operation.AnyObject[ProxyRecords](),
 			func(v *NewProxyConfig, x *ProxyRecords) { v.Records = x }),
 		operation.Optional("specChecks", operation.AnyObject[ProxySpecChecks](),
@@ -1942,8 +1820,6 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x *Tags) { v.Tags = x }),
 		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
 			func(v *NewProxyConfig, x ProxyTelemetry) { v.Telemetry = x }),
-		operation.Optional("telemetryOtelStorageId", operation.UUID(),
-			func(v *NewProxyConfig, x *uuid.UUID) { v.TelemetryOtelStorageID = x }),
 	),
 		func(v *CreateProxyConfigRequest, x NewProxyConfig) { v.Body = x }),
 )
@@ -1977,8 +1853,6 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x ProxyListeners) { v.Listeners = x }),
 		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
 			func(v *ChangedProxyConfig, x string) { v.Name = x }),
-		operation.Optional("otelStorageIds", operation.List(operation.UUID(), operation.MaxItems(100)),
-			func(v *ChangedProxyConfig, x *[]uuid.UUID) { v.OtelStorageIds = x }),
 		operation.Optional("records", operation.AnyObject[ProxyRecords](),
 			func(v *ChangedProxyConfig, x *ProxyRecords) { v.Records = x }),
 		operation.Optional("specChecks", operation.AnyObject[ProxySpecChecks](),
@@ -1987,8 +1861,6 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x *Tags) { v.Tags = x }),
 		operation.Required("telemetry", operation.AnyObject[ProxyTelemetry](),
 			func(v *ChangedProxyConfig, x ProxyTelemetry) { v.Telemetry = x }),
-		operation.Optional("telemetryOtelStorageId", operation.UUID(),
-			func(v *ChangedProxyConfig, x *uuid.UUID) { v.TelemetryOtelStorageID = x }),
 		operation.Required("version", operation.Integer(operation.Min(1)),
 			func(v *ChangedProxyConfig, x int) { v.Version = x }),
 	),

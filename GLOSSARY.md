@@ -422,10 +422,6 @@ _Avoid_: debug mode, raw dump, full record (that is a different thing)
 One place that records and traces are sent to, listed under `exporters`: `otlp`, `file` or `console`. Each has its own queue, so a slow one never holds up the calls or the others.
 _Avoid_: sink (the group of all exporters is `export.Exporters`), destination (in prose and in code names, such as `fileDestination`), output, backend, collector (that is the server an `otlp` exporter sends to)
 
-**OTel storage**:
-A place that proxies send their records to over OTLP, OpenTelemetry's protocol for sending records, such as an OpenTelemetry collector. The control plane keeps it, and proxy configs share it by its id; the control plane writes it into each proxy's config file as an `otlp` exporter. Inside the control plane, in the database, the Go code and the logs, its kind is still `collector` (decision 57).
-_Avoid_: shared collector, collector (in the app and the admin API)
-
 ## Evidence ledger
 
 **Evidence ledger**:

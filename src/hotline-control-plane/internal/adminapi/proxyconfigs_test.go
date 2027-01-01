@@ -47,6 +47,17 @@ var _ = Describe("Proxy configs through the admin API", func() {
 		}
 	})
 
+	It("keep the labels of records, the ledger and the spec checks they are made with", func() {
+		sut := forCompany()
+		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")
+		const sections = `"records":{"transform":[{"labels":{"service.name":"shop"}}]},"ledger":{"batch":{"every":"10s"}},"specChecks":{"queueMemory":"64MiB"}`
+
+		added := jan.call(http.MethodPost, proxyConfigsPath, `{"name":"prod","listeners":{"apps":{"address":"tcp://:8080"}},"exporters":`+toSource+`,`+sections+`}`)
+
+		Expect(added.Code).To(Equal(http.StatusCreated), added.Body.String())
+		Expect(added.Body).To(MatchJSON(`{"id":"` + partOf(added, "id") + `","name":"prod","tags":{},"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":` + toSource + `,` + sections + `,"version":1,"savedAt":"2026-12-22T12:00:00Z"}`))
+	})
+
 	It("say what is wrong with them", func() {
 		sut := forCompany()
 		_, jan := sut.OrganizationOf("Acme", "jan@acme.example")

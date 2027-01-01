@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"uuid"
 
 	"hotline-control-plane/internal/observability"
 
@@ -34,16 +33,9 @@ type fileAPI struct {
 	Spec  string   `json:"spec"`
 }
 
-// file is what a proxy gets: the settings with a copy of each collector after
-// the exporters, and each certificate in certs under its ID. Their names are
-// for people only (Peter, 2026-12-31).
+// file is what a proxy gets: the settings with each certificate in certs under
+// its ID. Their names are for people only (Peter, 2026-12-31).
 func (s Settings) file() file {
-	if len(s.Collectors) > 0 {
-		s.Exporters = slices.Clone(s.Exporters)
-		for _, collector := range s.Collectors {
-			s.Exporters = append(s.Exporters, map[string]any{"otlp": collector.Settings})
-		}
-	}
 	if len(s.Certificates) > 0 {
 		s.Certs = maps.Clone(s.Certs)
 		if s.Certs == nil {
@@ -53,38 +45,8 @@ func (s Settings) file() file {
 			s.Certs[certificate.ID.String()] = certificate.Settings
 		}
 	}
-	if at := slices.IndexFunc(s.Collectors, s.sendsOwn); at >= 0 {
-		s.Telemetry = maps.Clone(s.Telemetry)
-		if s.Telemetry == nil {
-			s.Telemetry = map[string]any{}
-		}
-		otlp, _ := s.Telemetry["otlp"].(map[string]any)
-		otlp = maps.Clone(otlp)
-		if otlp == nil {
-			otlp = map[string]any{}
-		}
-		for _, setting := range connection() {
-			delete(otlp, setting)
-		}
-		for _, setting := range connection() {
-			if value, ok := s.Collectors[at].Settings[setting]; ok {
-				otlp[setting] = value
-			}
-		}
-		s.Telemetry["otlp"] = otlp
-	}
-	s.Collectors, s.Certificates, s.TelemetryCollector = nil, nil, uuid.Nil()
+	s.Certificates = nil
 	return file{Settings: s}
-}
-
-// connection are the settings of a collector that say how to reach it, which
-// the telemetry section takes from the collector that gets the proxy's own
-// numbers. Its queue is for records only.
-func connection() []string { return []string{"endpoint", "headers", "tls", "compression", "h2c"} }
-
-// sendsOwn says whether a collector is the one that gets the proxy's own numbers.
-func (s Settings) sendsOwn(collector Part) bool {
-	return s.TelemetryCollector != uuid.Nil() && collector.ID == s.TelemetryCollector
 }
 
 // problems says what is wrong with the settings, with the rules of the proxy
@@ -95,10 +57,7 @@ func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
-	if s.TelemetryCollector != uuid.Nil() && !slices.ContainsFunc(s.Collectors, s.sendsOwn) {
-		return []string{"telemetryOtelStorageId: the proxy sends its own numbers only to an OTel storage that it sends records to"}
-	}
-	return s.namesIn(s.file().problems(pushAddress))
+	return s.file().problems(pushAddress)
 }
 
 // problems says what is wrong with the settings of a file, with the rules of

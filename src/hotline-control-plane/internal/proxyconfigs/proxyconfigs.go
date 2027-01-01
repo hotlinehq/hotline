@@ -76,18 +76,11 @@ type Settings struct {
 	Records    map[string]any `json:"records,omitempty"`
 	Ledger     map[string]any `json:"ledger,omitempty"`
 	SpecChecks map[string]any `json:"specChecks,omitempty"`
-	// Collectors and Certificates are the shared ones it uses, each named by
-	// its ID. A save fills each with a copy of it as it is then, so that a
-	// version says what proxies got. The collectors come after the
-	// exporters in a proxy's config file, and each certificate is in certs
-	// under its ID, which listeners and the ledger name.
-	Collectors   []Part `json:"collectors,omitempty"`
+	// Certificates are the shared ones it uses, each named by its ID. A save
+	// fills each with a copy of it as it is then, so that a version says what
+	// proxies got. Each is in certs under its ID in a proxy's config file,
+	// which listeners and the ledger name.
 	Certificates []Part `json:"certificates,omitempty"`
-	// TelemetryCollector is the ID of the one of Collectors that also gets
-	// the proxy's own numbers, none when Telemetry says where they go. Its
-	// endpoint and headers go into the telemetry section of the file, so a
-	// change to the collector changes them too.
-	TelemetryCollector uuid.UUID `json:"telemetryCollector,omitzero"`
 }
 
 // UsedAPI is an api that integrations have.
@@ -131,7 +124,7 @@ type Store interface {
 	// versions of the configs that use it, each checked as SaveProxyConfig
 	// does next to the part's new version.
 	SavePart(ctx context.Context, by uuid.UUID, part Part, configs []ProxyConfig) error
-	// Parts are all collectors and certificates of an organization, by kind
+	// Parts are all parts of an organization, by kind
 	// and then in the order of their names.
 	Parts(ctx context.Context, organization uuid.UUID) ([]Part, error)
 	// DeletePart deletes a part of a kind when CheckDelete finds nothing

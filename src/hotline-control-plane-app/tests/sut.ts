@@ -94,7 +94,7 @@ export class Hotline {
   // call makes a call of the admin API as the server admin or as an admin.
   private async call(path: string, data: object): Promise<unknown> {
     const response = await this.api.post(path, { data, headers: this.headers() });
-    expect(response.ok(), `${path}: ${response.status()}`).toBe(true);
+    expect(response.ok(), `${path}: ${response.status()} ${response.ok() ? '' : await response.text()}`).toBe(true);
     this.cookie = response.headers()['set-cookie']?.split(';')[0] ?? this.cookie;
     const text = await response.text();
     return text === '' ? undefined : JSON.parse(text);
@@ -307,24 +307,28 @@ export class Hotline {
     await this.call('/api/v1/proxy-configs', { name, tags, ...settings });
   }
 
-  // hasOtelStorage saves an OTel storage that proxy configs can share, and gives its id.
-  async hasOtelStorage(name: string, settings: object = toSource.otlp): Promise<string> {
-    return textAt(await this.call('/api/v1/otel-storages', { name, settings }), 'id');
-  }
-
-  // changesOtelStorage gives an OTel storage another name, as another admin does.
-  async changesOtelStorage(id: string, name: string): Promise<void> {
-    const changed = await this.api.put(`/api/v1/otel-storages/${id}`, {
-      data: { name, settings: toSource.otlp, version: 1 },
-      headers: this.headers(),
-    });
-    expect(changed.ok(), await changed.text()).toBe(true);
+  // addsCollector adds a collector to stage 4 of the form, that also gets the proxy's
+  // own health numbers.
+  async addsCollector(address: string): Promise<void> {
+    await this.press('Add a collector');
+    await this.page.getByLabel('Address of the collector', { exact: true }).last().fill(address);
+    await this.page.getByRole('radio', { name: "Also gets the proxy's own health numbers" }).last().check();
   }
 
   // hasCertificate saves a certificate that proxy configs can share, and gives its id.
   async hasCertificate(name: string): Promise<string> {
     const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
     return textAt(await this.call('/api/v1/certificates', { name, settings }), 'id');
+  }
+
+  // changesCertificate gives a certificate another name, as another admin does.
+  async changesCertificate(id: string, name: string): Promise<void> {
+    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
+    const changed = await this.api.put(`/api/v1/certificates/${id}`, {
+      data: { name, settings, version: 1 },
+      headers: this.headers(),
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
   }
 
   // changesProxyConfig gives one another name, as another admin does.
@@ -338,6 +342,11 @@ export class Hotline {
   }
 
   // opensProxyConfig opens the page of one.
+  // opens follows the line of a list that has a name, to the page of what it names.
+  async opens(name: string): Promise<void> {
+    await this.row(name).getByRole('link').click();
+  }
+
   async opensProxyConfig(name: string): Promise<void> {
     await this.follow('Proxy configs');
     await this.page.getByRole('link', { name: new RegExp(`^${name}`) }).click();

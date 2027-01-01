@@ -1,6 +1,7 @@
 // The small pieces that pages are made of.
 import { useEffect, useId, useState } from 'react';
 import type { ComponentProps, JSX, ReactNode } from 'react';
+import { Link } from './address.tsx';
 import type { Proxy, Tags } from './read.ts';
 
 const drawings = {
@@ -15,8 +16,6 @@ const drawings = {
   spec: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5',
   login: 'M10 4h9v16h-9M3 12h11M10 8l4 4-4 4',
   source: 'M4 4v16h16M8 15l3-4 3 3 5-6',
-  storage:
-    'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   certificate: 'M4 4h16v11H4zM8 8h8M8 11h5M14 15v6l2.5-1.5L19 21v-6',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 20a8 8 0 0 1 16 0',
   invitation: 'M3 6h18v12H3zM3 7l9 7 9-7',
@@ -40,6 +39,33 @@ export function Icon({ of, className }: { of: keyof typeof drawings; className?:
     <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
       <path d={drawings[of]} />
     </svg>
+  );
+}
+
+// Path shows where a setting is as chips, from its section down to the setting,
+// so that no place reads as code. The arrows between them are text too, so that
+// the row reads as one line.
+export function Path({ names }: { names: readonly string[] }): JSX.Element {
+  return (
+    <b className="path">
+      {names.map((name, at) => (
+        <span key={JSON.stringify(names.slice(0, at + 1))}>
+          {at > 0 && <span className="soft"> › </span>}
+          <span className="crumb">{name}</span>
+        </span>
+      ))}
+    </b>
+  );
+}
+
+// RowLink is a line of a list that leads to the page of what it shows, or a plain
+// line when there is no page for the user, such as for a viewer.
+export function RowLink({ to, children }: { to: string | undefined; children: ReactNode }): JSX.Element {
+  if (to === undefined) return <div className="row">{children}</div>;
+  return (
+    <Link to={to} className="row">
+      {children}
+    </Link>
   );
 }
 

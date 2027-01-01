@@ -8,32 +8,19 @@ type Values = Record<string, unknown>;
 const isValues = (value: unknown): value is Values =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// connection are the settings of an OTel storage that say how to reach it, which the
-// telemetry section takes from the OTel storage that gets the proxy's own numbers.
-const connection = ['endpoint', 'headers', 'tls', 'compression', 'h2c'];
-
-// fileOf is what the control plane sends: the OTel storages after the exporters, each
-// certificate in certs under its id, and the endpoint and headers of the OTel storage that
-// gets the proxy's own numbers in telemetry. The apis are added for each proxy.
+// fileOf is what the control plane sends: each certificate in certs under its id. The
+// apis are added for each proxy.
 export function fileOf(config: ProxyConfig): Values {
   const certs = { ...config.certs };
   for (const { id, settings } of config.certificates ?? []) certs[id] = settings;
-  const to = config.otelStorages?.find(({ id }) => id === config.telemetryOtelStorageId);
-  let { telemetry } = config;
-  if (to !== undefined) {
-    const own = isValues(telemetry?.['otlp']) ? telemetry['otlp'] : {};
-    const otlp = Object.fromEntries(Object.entries(own).filter(([name]) => !connection.includes(name)));
-    for (const name of connection) if (to.settings[name] !== undefined) otlp[name] = to.settings[name];
-    telemetry = { ...telemetry, otlp };
-  }
   return {
     listeners: config.listeners,
     ...(Object.keys(certs).length === 0 ? {} : { certs }),
     ...(config.records === undefined ? {} : { records: config.records }),
     ...(config.ledger === undefined ? {} : { ledger: config.ledger }),
     ...(config.specChecks === undefined ? {} : { specChecks: config.specChecks }),
-    exporters: [...config.exporters, ...(config.otelStorages ?? []).map(({ settings }) => ({ otlp: settings }))],
-    ...(telemetry === undefined ? {} : { telemetry }),
+    exporters: config.exporters,
+    ...(config.telemetry === undefined ? {} : { telemetry: config.telemetry }),
   };
 }
 
@@ -42,7 +29,7 @@ const comments: Record<string, string> = {
   certs: 'Certificates, each shared one under its id',
   records: '3. Processing and signing: labels on every record',
   ledger: '3. Processing and signing: how batches of records are signed',
-  exporters: '4. Records go to: OTel storages',
+  exporters: '4. Records go to: OpenTelemetry collectors',
   telemetry: "The proxy's own health numbers",
 };
 
@@ -60,8 +47,16 @@ export function ConfigFile({ config }: { config: ProxyConfig }): JSX.Element {
       </span>,
     );
   };
-  say(0, <span className="comment"># 2. Checks are set for you: each proxy gets the apis of its integrations.</span>);
+  // Checks, stage 2, have no section: they come after the ingresses and their certificates.
+  let checksSaid = false;
   for (const [section, value] of Object.entries(file)) {
+    if (!checksSaid && section !== 'listeners' && section !== 'certs') {
+      say(
+        0,
+        <span className="comment"># 2. Checks are set for you: each proxy gets the apis of its integrations.</span>,
+      );
+      checksSaid = true;
+    }
     const comment = comments[section];
     if (comment !== undefined) say(0, <span className="comment"># {comment}</span>);
     write(section, value, 0, say, names);

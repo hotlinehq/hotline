@@ -7,31 +7,6 @@ import (
 	"hotline-control-plane/internal/proxyconfigs"
 )
 
-func (a api) ListOtelStorages(ctx context.Context, _ ListOtelStoragesRequest) (OtelStorageList, error) {
-	parts, err := a.configs.Parts(ctx, organizationIn(ctx), proxyconfigs.Collector)
-	return OtelStorageList{OtelStorages: each(parts, otelStorageOf)}, err
-}
-
-func (a api) CreateOtelStorage(ctx context.Context, request CreateOtelStorageRequest) (OtelStorage, error) {
-	part, err := a.configs.CreatePart(ctx, byOf(ctx), organizationIn(ctx), proxyconfigs.Collector, request.Body.Name, request.Body.Settings)
-	return otelStorageOf(part), a.savedPart(ctx, part, err)
-}
-
-func (a api) GetOtelStorage(ctx context.Context, request GetOtelStorageRequest) (OtelStorage, error) {
-	part, err := a.configs.GetPart(ctx, organizationIn(ctx), proxyconfigs.Collector, request.OtelStorageID)
-	return otelStorageOf(part), refused(err)
-}
-
-func (a api) ChangeOtelStorage(ctx context.Context, request ChangeOtelStorageRequest) (OtelStorage, error) {
-	body := request.Body
-	part, err := a.configs.ChangePart(ctx, byOf(ctx), organizationIn(ctx), proxyconfigs.Collector, request.OtelStorageID, body.Version, body.Name, body.Settings)
-	return otelStorageOf(part), a.savedPart(ctx, part, err)
-}
-
-func (a api) DeleteOtelStorage(ctx context.Context, request DeleteOtelStorageRequest) error {
-	return a.deletedPart(ctx, proxyconfigs.Collector, request.OtelStorageID)
-}
-
 func (a api) ListCertificates(ctx context.Context, _ ListCertificatesRequest) (CertificateList, error) {
 	parts, err := a.configs.Parts(ctx, organizationIn(ctx), proxyconfigs.Certificate)
 	return CertificateList{Certificates: each(parts, certificateOf)}, err
@@ -71,10 +46,6 @@ func (a api) deletedPart(ctx context.Context, kind proxyconfigs.Kind, id uuid.UU
 	}
 	a.logDone(ctx, string(kind)+" deleted", byOf(ctx), string(kind)+".id", id.String())
 	return nil
-}
-
-func otelStorageOf(part proxyconfigs.Part) OtelStorage {
-	return OtelStorage{ID: part.ID, Name: part.Name, Settings: part.Settings, Version: part.Version, ChangedAt: part.ChangedAt}
 }
 
 func certificateOf(part proxyconfigs.Part) Certificate {

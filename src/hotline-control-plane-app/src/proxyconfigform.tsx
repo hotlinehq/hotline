@@ -1,37 +1,46 @@
 // The form of a proxy config, and the review before it goes to proxies. A new one and one
 // that changes both use it.
 import { useCallback, useEffect, useState } from 'react';
-import type { JSX, ReactNode } from 'react';
+import type { JSX } from 'react';
 import {
   Refused,
   createProxyConfig,
   allProxies,
   listCertificates,
-  listOtelStorages,
+  allIntegrations,
   listProxyConfigs,
   messageOf,
 } from './api.ts';
 import { Link, go } from './address.tsx';
 import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
-import { Field, Icon, Note, Table, Title, focusHere } from './parts.tsx';
+import { Card, Fold, Pairs, SettingField, Stage, countSet } from './fields.tsx';
+import type { Option } from './fields.tsx';
+import { Field, Icon, Note, Path, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { Certificate, OtelStorage, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
+import type { Certificate, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
 import {
   WrongLine,
-  otelStorageLineOf,
+  addressOf,
   differencesOf,
   hourlyKeyTypes,
-  isAmongOthers,
+  ingressOf,
+  ingresses,
+  isValues,
   newExporter,
   newListener,
   newSettings,
   nextKey,
+  ownMetrics,
+  partOf,
   reachOf,
+  referenceOf,
   settingLinesOf,
   settingsIn,
+  valueAt,
+  withValue,
 } from './settings.ts';
-import type { CertLine, Difference, ExporterLine, HeaderLine, ListenerLine, SettingLines } from './settings.ts';
+import type { Difference, ExporterLine, PartLine, SettingLines, Values } from './settings.ts';
 import { TagFields, linesOf, repeated, tagsIn } from './tagfields.tsx';
 
 export function AddProxyConfig({ place }: { place: Place }): JSX.Element {
@@ -96,54 +105,31 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
         at: asItCame ? draft.at : new Date().toISOString(),
       });
   }, [back, before?.version, draft, key, lines, name, pristine, tags]);
+  // round starts the fields afresh when a draft is thrown away.
+  const [round, setRound] = useState(0);
   const throwAway = (): void => {
+    setRound(round + 1);
     setName(pristine.name);
     setTags(pristine.tags);
     setLines(pristine.lines);
     setDraft(undefined);
     keepDraft(key, undefined);
   };
-  const { answer: otelStorages = [], error: noOtelStorages } = useAsked(
-    useCallback(() => listOtelStorages(organization), [organization]),
-    30,
-  );
   const { answer: certificates = [], error: noCertificates } = useAsked(
     useCallback(() => listCertificates(organization), [organization]),
     30,
   );
+  const { answer: allOfThem = [] } = useAsked(
+    useCallback(() => allIntegrations(organization), [organization]),
+    30,
+  );
+  const integrations = allOfThem.map(({ id, name: label }) => ({ value: id, label }));
   const [reviewed, setReviewed] = useState<NewProxyConfig | undefined>(
     back === undefined ? undefined : contentOf(back),
   );
   const [wrong, setWrong] = useState('');
   const { busy, error, run } = useAction();
 
-  if (reviewed !== undefined) {
-    return (
-      <Review
-        place={place}
-        before={before}
-        now={reviewed}
-        otelStorages={otelStorages}
-        certificates={certificates}
-        busy={busy}
-        edit={() => {
-          setReviewed(undefined);
-        }}
-        send={() => {
-          run(async () => {
-            try {
-              await save(contentOf(reviewed));
-              // Going back to an older version leaves a draft of the newest as it is.
-              if (back === undefined) keepDraft(key, undefined);
-            } catch (failure) {
-              setReviewed(undefined);
-              throw failure;
-            }
-          });
-        }}
-      />
-    );
-  }
   const review = (): void => {
     try {
       const used = { ...lines, certificates: usedCertificates(lines, certificates) };
@@ -155,115 +141,128 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     }
   };
   const wrongTags = repeated(tags);
-  const certOptions = [
+  const certOptions: Option[] = [
     ...certificates.map(({ id, name: label }) => ({ value: id, label })),
     ...lines.certs.map(({ name: written }) => ({ value: written.trim(), label: written.trim() })),
   ].filter(({ value }) => value !== '');
   return (
-    <form
-      className="card"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (wrongTags === '') review();
-      }}
-    >
-      {error !== undefined && <Problems error={error} />}
-      {draft !== undefined && (
-        <Note kind="info">
-          <p>
-            {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
-            {before !== undefined &&
-              draft.version !== before.version &&
-              ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
-          </p>
-          <button type="button" onClick={throwAway}>
-            Throw the draft away
-          </button>
-        </Note>
+    <>
+      {reviewed !== undefined && (
+        <Review
+          place={place}
+          before={before}
+          now={reviewed}
+          certificates={certificates}
+          busy={busy}
+          edit={() => {
+            setReviewed(undefined);
+          }}
+          send={() => {
+            run(async () => {
+              try {
+                await save(contentOf(reviewed));
+                // Going back to an older version leaves a draft of the newest as it is.
+                if (back === undefined) keepDraft(key, undefined);
+              } catch (failure) {
+                setReviewed(undefined);
+                throw failure;
+              }
+            });
+          }}
+        />
       )}
-      {(noOtelStorages ?? noCertificates) !== undefined && (
-        <Note kind="failed">{messageOf(noOtelStorages ?? noCertificates)}</Note>
-      )}
-      <Field
-        label="Name"
-        hint="Such as prod, or prod checkout."
-        value={name}
-        maxLength={100}
-        required
-        onChange={(event) => {
-          setName(event.target.value);
+      {/* The form stays while the review shows, hidden, so each field keeps what it was typed as. */}
+      <form
+        key={round}
+        hidden={reviewed !== undefined}
+        className="card"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (wrongTags === '') review();
         }}
-      />
-      <TagFields
-        legend="Which proxies get it?"
-        hint="Those that have all these tags. Without tags it is for every proxy that no other proxy config is for. When several are for one proxy, it gets the one with the most tags."
-        wrong={wrongTags}
-        lines={tags}
-        setLines={setTags}
-      />
-      <Listeners
-        lines={lines.listeners}
-        certs={certOptions}
-        setLines={(listeners) => {
-          setLines({ ...lines, listeners });
-        }}
-      />
-      <fieldset className="stage">
-        <legend>2. Checks</legend>
-        <small className="soft">
-          Set for you. Each call is checked against the spec of its api: a proxy gets the{' '}
-          <Link to={place.of('apis')}>apis</Link> of its integrations.
-        </small>
-      </fieldset>
-      <Processing
-        lines={lines}
-        certs={certOptions}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      <OtelStorages
-        place={place}
-        lines={lines}
-        saved={otelStorages}
-        change={(part) => {
-          setLines({ ...lines, ...part });
-        }}
-      />
-      {lines.exporters.length > 0 && (
+      >
+        {error !== undefined && <Problems error={error} />}
+        {draft !== undefined && (
+          <Note kind="info">
+            <p>
+              {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
+              {before !== undefined &&
+                draft.version !== before.version &&
+                ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
+            </p>
+            <button type="button" onClick={throwAway}>
+              Throw the draft away
+            </button>
+          </Note>
+        )}
+        {noCertificates !== undefined && <Note kind="failed">{messageOf(noCertificates)}</Note>}
+        <Field
+          label="Name"
+          hint="Such as prod, or prod checkout."
+          value={name}
+          maxLength={100}
+          required
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
+        />
+        <TagFields
+          legend="Which proxies get it?"
+          hint="Those that have all these tags. Without tags it is for every proxy that no other proxy config is for. When several are for one proxy, it gets the one with the most tags."
+          wrong={wrongTags}
+          lines={tags}
+          setLines={setTags}
+        />
+        <Listeners
+          lines={lines}
+          certs={certOptions}
+          integrations={integrations}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        <Checks
+          lines={lines}
+          place={place}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
+        <Processing
+          lines={lines}
+          certs={certOptions}
+          change={(part) => {
+            setLines({ ...lines, ...part });
+          }}
+        />
         <Exporters
-          lines={lines.exporters}
-          setLines={(exporters) => {
-            setLines({ ...lines, exporters });
+          lines={lines}
+          change={(part) => {
+            setLines({ ...lines, ...part });
           }}
         />
-      )}
-      {lines.certs.length > 0 && (
         <Certs
-          lines={lines.certs}
-          setLines={(certs) => {
-            setLines({ ...lines, certs });
+          lines={lines}
+          place={place}
+          change={(part) => {
+            setLines({ ...lines, ...part });
           }}
         />
-      )}
-      <p className="soft">
-        Certificates are shared by proxy configs: add or change them on the page{' '}
-        <Link to={place.of('certificates')}>Certificates</Link>.
-      </p>
-      {wrong !== '' && <Note kind="failed">{wrong}</Note>}
-      <div className="acts end">
-        <button type="submit" className="go">
-          Review
-        </button>
-      </div>
-    </form>
+        {wrong !== '' && <Note kind="failed">{wrong}</Note>}
+        <div className="acts end">
+          <button type="submit" className="go">
+            Review
+          </button>
+        </div>
+      </form>
+    </>
   );
 }
 
 // usedCertificates are the ids of the shared certificates that the listeners or the
 // signing name, wherever they name them.
 function usedCertificates(lines: SettingLines, certificates: readonly Certificate[]): string[] {
-  const written = JSON.stringify([lines.listeners, lines.signingCert]);
+  const written = JSON.stringify([lines.listeners, lines.ledger]);
   return certificates.filter(({ id }) => written.includes(id)).map(({ id }) => id);
 }
 
@@ -280,14 +279,11 @@ export const contentOf = ({
   records,
   ledger,
   specChecks,
-  otelStorageIds,
   certificateIds,
-  telemetryOtelStorageId,
   ...saved
 }: Omit<NewProxyConfig, 'telemetry'> &
   Partial<Pick<NewProxyConfig, 'telemetry'>> &
-  Partial<Pick<ProxyConfig, 'otelStorages' | 'certificates'>>): NewProxyConfig => {
-  const otelStorages = otelStorageIds ?? saved.otelStorages?.map(({ id }) => id) ?? [];
+  Partial<Pick<ProxyConfig, 'certificates'>>): NewProxyConfig => {
   const certificates = certificateIds ?? saved.certificates?.map(({ id }) => id) ?? [];
   return {
     name,
@@ -299,9 +295,7 @@ export const contentOf = ({
     ...(records === undefined ? {} : { records }),
     ...(ledger === undefined ? {} : { ledger }),
     ...(specChecks === undefined ? {} : { specChecks }),
-    ...(otelStorages.length === 0 ? {} : { otelStorageIds: otelStorages }),
     ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
-    ...(telemetryOtelStorageId === undefined ? {} : { telemetryOtelStorageId }),
   };
 };
 
@@ -321,617 +315,876 @@ export function Problems({ error }: { error: unknown }): JSX.Element {
   );
 }
 
-interface LinesProps<T> {
-  lines: T[];
-  setLines: (lines: T[]) => void;
-}
-
 const changed = <T extends { key: number }>(lines: readonly T[], key: number, part: Partial<T>): T[] =>
   lines.map((line) => (line.key === key ? { ...line, ...part } : line));
-
-interface CertOption {
-  value: string;
-  label: string;
-}
-
-function Listeners({ lines, certs, setLines }: LinesProps<ListenerLine> & { certs: CertOption[] }): JSX.Element {
-  return (
-    <Section
-      legend="1. Ingresses"
-      hint="Where apps reach the proxy. Each listener is one port or one socket file."
-      add="Add a listener"
-      onAdd={() => {
-        setLines([...lines, newListener(nextKey(lines))]);
-      }}
-    >
-      {lines.map((line) => {
-        const change = (part: Partial<ListenerLine>): void => {
-          setLines(changed(lines, line.key, part));
-        };
-        return (
-          <Block
-            key={line.key}
-            label={`Listener ${line.name}`}
-            remove={() => {
-              setLines(lines.filter(({ key }) => key !== line.key));
-            }}
-          >
-            <div className="fields">
-              <Field
-                label="Listener"
-                value={line.name}
-                placeholder="apps"
-                required
-                onChange={(event) => {
-                  change({ name: event.target.value });
-                }}
-              />
-              <Field
-                label="Address"
-                value={line.address}
-                placeholder="tcp://:8080"
-                required={!isAmongOthers('address', line.more)}
-                onChange={(event) => {
-                  change({ address: event.target.value });
-                }}
-              />
-              <label className="field">
-                Calls with https
-                <select
-                  value={line.authority}
-                  onChange={(event) => {
-                    change({ authority: event.target.value });
-                  }}
-                >
-                  <option value="">Not here</option>
-                  {withChosen(certs, line.authority).map(({ value, label }) => (
-                    <option key={value} value={value}>
-                      Read with “{label}”
-                    </option>
-                  ))}
-                </select>
-                <small className="soft">
-                  To read them, the proxy needs a certificate authority that the apps trust.
-                </small>
-              </label>
-            </div>
-            <More
-              of={line.more}
-              change={(more) => {
-                change({ more });
-              }}
-            />
-          </Block>
-        );
-      })}
-    </Section>
-  );
-}
-
-// withChosen adds what is chosen to the options, when it is none of them.
-const withChosen = (options: readonly CertOption[], chosen: string): CertOption[] =>
-  chosen === '' || options.some(({ value }) => value === chosen)
-    ? [...options]
-    : [...options, { value: chosen, label: chosen }];
-
-function Certs({ lines, setLines }: LinesProps<CertLine>): JSX.Element {
-  return (
-    <Section
-      legend="Certificates written in this config"
-      hint="From before certificates were shared. The files stay on the machine of the proxy. Here is only where it finds them."
-      add="Add a certificate"
-      onAdd={() => {
-        setLines([...lines, { key: nextKey(lines), name: '', cert: '', keyFile: '', more: '' }]);
-      }}
-    >
-      {lines.map((line) => {
-        const change = (part: Partial<CertLine>): void => {
-          setLines(changed(lines, line.key, part));
-        };
-        return (
-          <Block
-            key={line.key}
-            label={`Certificate ${line.name}`}
-            remove={() => {
-              setLines(lines.filter(({ key }) => key !== line.key));
-            }}
-          >
-            <div className="fields">
-              <Field
-                label="Certificate"
-                value={line.name}
-                placeholder="our-authority"
-                required
-                onChange={(event) => {
-                  change({ name: event.target.value });
-                }}
-              />
-              <Field
-                label="File of the certificate"
-                value={line.cert}
-                placeholder="/etc/hotline/ca.pem"
-                required={!isAmongOthers('cert', line.more)}
-                onChange={(event) => {
-                  change({ cert: event.target.value });
-                }}
-              />
-              <Field
-                label="File of its key"
-                value={line.keyFile}
-                placeholder="/etc/hotline/ca-key.pem"
-                required={!isAmongOthers('key', line.more)}
-                onChange={(event) => {
-                  change({ keyFile: event.target.value });
-                }}
-              />
-            </div>
-            <More
-              of={line.more}
-              example='{ "key": { "env": "KEY_FILE" } }'
-              change={(more) => {
-                change({ more });
-              }}
-            />
-          </Block>
-        );
-      })}
-    </Section>
-  );
-}
-
-function Exporters({ lines, setLines }: LinesProps<ExporterLine>): JSX.Element {
-  return (
-    <Section
-      legend="OTel storages written in this config"
-      hint="From before OTel storages were shared. Each gets all records too."
-      add="Add one here"
-      onAdd={() => {
-        setLines([...lines, newExporter(nextKey(lines))]);
-      }}
-    >
-      {lines.map((line, at) => {
-        const change = (part: Partial<ExporterLine>): void => {
-          setLines(changed(lines, line.key, part));
-        };
-        return (
-          <Block
-            key={line.key}
-            label={`OTel storage ${at + 1}`}
-            remove={() => {
-              setLines(lines.filter(({ key }) => key !== line.key));
-            }}
-          >
-            <div className="fields">{line.kind === 'otlp' && <OtelStorage line={line} change={change} />}</div>
-            {line.kind === 'otlp' && (
-              <Headers
-                lines={line.headers}
-                setLines={(headers) => {
-                  change({ headers });
-                }}
-              />
-            )}
-            {line.kind === 'otlp' && (
-              <TelemetryTick
-                line={line}
-                change={(part) => {
-                  // The proxy sends its own numbers to one place only.
-                  setLines(
-                    lines.map((other) =>
-                      other.key === line.key
-                        ? { ...other, ...part }
-                        : part.sendsTelemetry === true
-                          ? { ...other, sendsTelemetry: false }
-                          : other,
-                    ),
-                  );
-                }}
-              />
-            )}
-            <More
-              of={line.more}
-              open={line.kind === 'other'}
-              change={(more) => {
-                change({ more });
-              }}
-            />
-          </Block>
-        );
-      })}
-    </Section>
-  );
-}
-
-// TelemetryTick sends the proxy's own numbers to the OTel storage too, so its
-// details can show them (Q79, Q98).
-function TelemetryTick({
-  line,
-  change,
-}: {
-  line: ExporterLine;
-  change: (part: Partial<ExporterLine>) => void;
-}): JSX.Element {
-  return (
-    <div className="fields">
-      <label className="pick">
-        <input
-          type="checkbox"
-          checked={line.sendsTelemetry}
-          onChange={(event) => {
-            change({ sendsTelemetry: event.target.checked });
-          }}
-        />
-        Also send the proxy&apos;s own health numbers here
-      </label>
-      {line.sendsTelemetry && (
-        <Field
-          label="How often"
-          hint="Such as 30s or 2m. Every minute when empty."
-          value={line.metricInterval}
-          placeholder="1m"
-          onChange={(event) => {
-            change({ metricInterval: event.target.value });
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-// OtelStorageFields are the settings of one OpenTelemetry collector, with its headers.
-export function OtelStorageFields({
-  line,
-  change,
-}: {
-  line: ExporterLine;
-  change: (part: Partial<ExporterLine>) => void;
-}): JSX.Element {
-  return (
-    <>
-      <div className="fields">
-        <OtelStorage line={line} change={change} />
-      </div>
-      <Headers
-        lines={line.headers}
-        setLines={(headers) => {
-          change({ headers });
-        }}
-      />
-      <More
-        of={line.more}
-        example='{ "compression": "gzip" }'
-        change={(more) => {
-          change({ more });
-        }}
-      />
-    </>
-  );
-}
 
 interface StageProps {
   lines: SettingLines;
   change: (part: Partial<SettingLines>) => void;
 }
 
-// Processing is stage 3: labels on every record, and how batches of records are signed.
-function Processing({ lines, certs, change }: StageProps & { certs: CertOption[] }): JSX.Element {
-  return (
-    <Section
-      legend="3. Processing and signing"
-      hint="Labels go on every record, trace and metric. Records are signed in batches, so that nobody can change them unseen."
-      add="Add a label"
-      onAdd={() => {
-        change({ labels: [...lines.labels, { key: nextKey(lines.labels), name: '', value: '' }] });
-      }}
-    >
-      {lines.labels.map((label) => (
-        <div key={label.key} className="pair">
-          <input
-            aria-label="Label"
-            placeholder="service.name"
-            value={label.name}
-            required
-            onChange={(event) => {
-              change({ labels: changed(lines.labels, label.key, { name: event.target.value }) });
-            }}
-          />
-          <input
-            aria-label="Its value"
-            placeholder="invoices-proxy"
-            value={label.value}
-            onChange={(event) => {
-              change({ labels: changed(lines.labels, label.key, { value: event.target.value }) });
-            }}
-          />
-          <button
-            type="button"
-            aria-label={`Remove the label ${label.name}`}
-            onClick={() => {
-              change({ labels: lines.labels.filter(({ key }) => key !== label.key) });
-            }}
-          >
-            <Icon of="close" />
-          </button>
-        </div>
-      ))}
-      <div className="fields">
-        <label className="field">
-          Key of each hour
-          <select
-            value={lines.hourlyKeyType}
-            onChange={(event) => {
-              change({ hourlyKeyType: event.target.value });
-            }}
-          >
-            <option value="">As the proxy picks</option>
-            {hourlyKeyTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          Signed under
-          <select
-            value={lines.signingCert}
-            onChange={(event) => {
-              change({ signingCert: event.target.value });
-            }}
-          >
-            <option value="">Nothing: each batch signs itself</option>
-            {withChosen(certs, lines.signingCert).map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <small className="soft">A certificate authority that whoever checks the records trusts.</small>
-        </label>
-      </div>
-    </Section>
-  );
+// put gives what changes one setting of a part, kept at path. keep says how many keys
+// of path stay when the setting goes, such as the kind of a listener.
+const put =
+  (value: Values, set: (value: Values) => void, path: readonly string[], keep = 0) =>
+  (now: unknown): void => {
+    set(withValue(value, path, now, keep));
+  };
+
+// titleOf says what an address is, as people say it, also when the proxy reads it on
+// its machine.
+function titleOf(address: unknown): string {
+  const reference = referenceOf(address);
+  if (reference !== undefined)
+    return reference.from === 'env'
+      ? `the address in the variable ${reference.where}`
+      : `the address in the file ${reference.where}`;
+  return typeof address === 'string' ? addressOf(address) : '';
 }
 
-// OtelStorages is stage 4: the shared OTel storages that get the records, and the one that
-// gets the proxy's own health numbers.
-function OtelStorages({
-  place,
-  lines,
-  saved,
-  change,
-}: StageProps & { place: Place; saved: OtelStorage[] }): JSX.Element {
-  const chosen = saved.filter(({ id }) => lines.otelStorages.includes(id));
+const counted = (count: number, one: string, many: string): string =>
+  count === 1 ? `1 ${one}` : `${count.toLocaleString()} ${many}`;
+
+interface ListenersProps extends StageProps {
+  certs: Option[];
+  integrations: Option[];
+}
+
+// Listeners is stage 1: the ingresses, each a card of its kind (UX review, Q2).
+function Listeners({ lines, certs, integrations, change }: ListenersProps): JSX.Element {
+  const [adding, setAdding] = useState(false);
+  const listeners = lines.listeners;
   return (
-    <fieldset>
-      <legend>4. Records go to</legend>
-      <small className="soft">
-        OTel storages, such as OpenTelemetry collectors. Each gets all records. Add or change them on the page{' '}
-        <Link to={place.of('otel-storages')}>OTel storage</Link>.
-      </small>
-      {saved.map((otelStorage) => (
-        <label key={otelStorage.id} className="pick">
-          <input
-            type="checkbox"
-            checked={lines.otelStorages.includes(otelStorage.id)}
-            onChange={(event) => {
-              const otelStorages = event.target.checked
-                ? [...lines.otelStorages, otelStorage.id]
-                : lines.otelStorages.filter((id) => id !== otelStorage.id);
-              change({ otelStorages, ...(otelStorages.includes(lines.telemetryTo) ? {} : { telemetryTo: '' }) });
-            }}
-          />
-          {otelStorage.name} <span className="soft">{otelStorageLineOf(otelStorage.settings).endpoint}</span>
-        </label>
+    <Stage
+      legend="1. Calls come in at"
+      hint="Where apps reach the proxy. Each ingress is one port or one socket file."
+      status={
+        listeners.length === 0
+          ? { done: false, says: 'Needs one ingress' }
+          : { done: true, says: `Done, ${counted(listeners.length, 'ingress', 'ingresses')}` }
+      }
+    >
+      {listeners.map((line) => (
+        <ListenerCard
+          key={line.key}
+          line={line}
+          certs={certs}
+          integrations={integrations}
+          set={(value) => {
+            change({ listeners: changed(listeners, line.key, { value }) });
+          }}
+          remove={() => {
+            change({ listeners: listeners.filter(({ key }) => key !== line.key) });
+          }}
+        />
       ))}
-      {saved.length === 0 && <p className="soft">No OTel storage yet.</p>}
-      <div className="fields">
-        <label className="field">
-          The proxy&apos;s own health numbers go to
-          <select
-            value={lines.telemetryTo}
-            onChange={(event) => {
-              change({ telemetryTo: event.target.value });
-            }}
-          >
-            <option value="">
-              {lines.exporters.some(({ sendsTelemetry }) => sendsTelemetry)
-                ? 'An OTel storage written in this config'
-                : 'Pick one'}
-            </option>
-            {chosen.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
+      <div className="adding">
+        <button
+          type="button"
+          aria-expanded={adding}
+          onClick={() => {
+            setAdding(!adding);
+          }}
+        >
+          Add an ingress <Icon of="down" />
+        </button>
+        {adding && (
+          <div className="menu kinds" aria-label="Kinds of ingress">
+            {ingresses.map(({ kind, name, says }) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => {
+                  setAdding(false);
+                  change({ listeners: [...listeners, newListener(kind, listeners)] });
+                }}
+              >
+                <b>{name}</b>
+                <small className="soft">{says}</small>
+              </button>
             ))}
-          </select>
-          <small className="soft">
-            The organization&apos;s observability source, so that each proxy&apos;s details show them.
-          </small>
-        </label>
-        {lines.telemetryTo !== '' && (
-          <Field
-            label="How often"
-            hint="Such as 30s or 2m. Every minute when empty."
-            value={lines.telemetryEvery}
-            placeholder="1m"
-            onChange={(event) => {
-              change({ telemetryEvery: event.target.value });
-            }}
-          />
+          </div>
         )}
       </div>
-    </fieldset>
+    </Stage>
   );
 }
 
-function OtelStorage({
+const signs = 'Signs a certificate for each site the apps call. Apps must trust it.';
+
+function ListenerCard({
   line,
-  change,
+  certs,
+  integrations,
+  set,
+  remove,
 }: {
-  line: ExporterLine;
-  change: (part: Partial<ExporterLine>) => void;
+  line: PartLine;
+  certs: Option[];
+  integrations: Option[];
+  set: (value: Values) => void;
+  remove: () => void;
+}): JSX.Element {
+  const { value } = line;
+  const kind = ingressOf(value);
+  const part = partOf(kind);
+  const at = (...path: string[]): unknown => valueAt(value, path);
+  const to = (...path: string[]): ((now: unknown) => void) => put(value, set, path, 1);
+  const name = ingresses.find((each) => each.kind === kind)?.name ?? '';
+  const readsNothing = at('protocol') === 'tcp';
+  const address = (
+    <SettingField
+      label="Address"
+      hint={
+        kind === 'capture'
+          ? 'A socket file, such as unix:///var/run/hotline/capture.sock.'
+          : 'Such as tcp://:8080, or a socket file such as unix:///run/hotline.sock.'
+      }
+      expects="Expects an address such as tcp://:8080."
+      kind={{ is: 'text', example: ingresses.find((each) => each.kind === kind)?.address ?? '' }}
+      value={at('address')}
+      required
+      change={to('address')}
+    />
+  );
+  const authority = (label: string): JSX.Element => (
+    <SettingField
+      label={label}
+      hint={signs}
+      expects="Expects the name of a certificate authority."
+      kind={{ is: 'choice', options: certs, byDefault: 'None' }}
+      value={at(part, 'cert')}
+      change={to(part, 'cert')}
+    />
+  );
+  const integration = (
+    <SettingField
+      label="Integration for calls of no other"
+      hint="Calls that name no integration are read as this one's."
+      expects="Expects the id of an integration."
+      kind={{ is: 'choice', options: integrations, byDefault: 'None' }}
+      value={at(part, 'integration')}
+      change={to(part, 'integration')}
+    />
+  );
+  const passthrough = (
+    <SettingField
+      label="Sites relayed untouched"
+      hint="The proxy does not read calls to these hosts, such as those of a bank."
+      expects="Expects a list of host names."
+      kind={{ is: 'chips', example: 'Add a host, such as *.bank.example' }}
+      value={at(part, 'passthrough')}
+      change={to(part, 'passthrough')}
+    />
+  );
+  const ports = (
+    <SettingField
+      label="Ports read as calls"
+      hint="The proxy reads calls to these ports. Others it relays as they are. Without a list it reads 80 and 443."
+      expects="Expects a list of ports."
+      kind={{ is: 'chips', example: 'Add a port', numbers: true, byDefault: '80, 443' }}
+      value={at(part, 'ports')}
+      change={(now) => {
+        // An empty list reads no port, unlike no list, which reads 80 and 443: so it stays.
+        if (Array.isArray(now) && now.length === 0) {
+          set({ ...value, [part]: { ...(isValues(value[part]) ? value[part] : {}), ports: [] } });
+        } else {
+          to(part, 'ports')(now);
+        }
+      }}
+    />
+  );
+  const readNothing = (
+    <SettingField
+      label="Read nothing, only relay the bytes"
+      hint="Then there is nothing to sign, so the certificate and the lists go."
+      expects="Expects tcp or http."
+      kind={{ is: 'tick', on: 'tcp' }}
+      value={at('protocol')}
+      change={(now) => {
+        // With protocol tcp the proxy refuses the settings that read calls: the
+        // certificates, the ports and the lists. The integration and the mode stay.
+        const inner = isValues(value[part]) ? value[part] : {};
+        const kept =
+          now === 'tcp'
+            ? Object.fromEntries(Object.entries(inner).filter(([each]) => each === 'integration' || each === 'mode'))
+            : inner;
+        const { protocol: _protocol, cert: _cert, [part]: _part, ...rest } = value;
+        const listenerCert = now === 'tcp' || value['cert'] === undefined ? {} : { cert: value['cert'] };
+        set({ ...rest, ...listenerCert, [part]: kept, ...(now === undefined ? {} : { protocol: now }) });
+      }}
+    />
+  );
+  // A certificate written for the whole listener holds for each of its parts.
+  const listenerCert = 'cert' in value && (
+    <div className="fields">
+      <SettingField
+        label="Certificate for every part"
+        hint="Written for the whole listener: each part that has none of its own uses it."
+        expects="Expects the name of a certificate."
+        kind={{ is: 'choice', options: certs, byDefault: 'None' }}
+        value={at('cert')}
+        change={to('cert')}
+      />
+    </div>
+  );
+  return (
+    <Card title={`${name} at ${titleOf(at('address'))}`} remove={remove}>
+      {listenerCert}
+      {kind === 'plain' && <div className="fields">{address}</div>}
+      {kind === 'https' && (
+        <div className="fields">
+          {address}
+          <HttpsFields value={value} certs={certs} to={to} />
+        </div>
+      )}
+      {kind === 'tunnels' && (
+        <>
+          <div className="fields">
+            {address}
+            {authority('Certificate for signing')}
+          </div>
+          <label className="pick tick">
+            <input
+              type="checkbox"
+              checked={'tls' in value}
+              onChange={(event) => {
+                const { tls: _tls, ...rest } = value;
+                set(event.target.checked ? { ...value, tls: {} } : rest);
+              }}
+            />
+            Also take calls with https directly
+          </label>
+          {'tls' in value && (
+            <div className="fields">
+              <HttpsFields value={value} certs={certs} to={to} />
+            </div>
+          )}
+          <Fold set={countSet(at(part, 'passthrough'))}>{passthrough}</Fold>
+        </>
+      )}
+      {kind === 'firewall' && (
+        <>
+          <div className="fields">
+            {address}
+            {integration}
+            {!readsNothing && authority('Certificate for signing')}
+          </div>
+          <Fold set={countSet(at('protocol'), at(part, 'passthrough'), at(part, 'ech', 'relay'))}>
+            {readNothing}
+            {!readsNothing && passthrough}
+            {!readsNothing && (
+              <SettingField
+                label="Hidden names relayed (ECH)"
+                hint="Calls that hide which site they are for behind one of these names are relayed untouched."
+                expects="Expects a list of host names."
+                kind={{ is: 'chips', example: 'Add a host' }}
+                value={at(part, 'ech', 'relay')}
+                change={to(part, 'ech', 'relay')}
+              />
+            )}
+          </Fold>
+        </>
+      )}
+      {kind === 'capture' && (
+        <>
+          <div className="fields">
+            {address}
+            {!readsNothing && authority('Certificate for signing')}
+          </div>
+          <Fold set={countSet(at('protocol'), at(part, 'ports'), at(part, 'passthrough'))}>
+            {readNothing}
+            {!readsNothing && ports}
+            {!readsNothing && passthrough}
+          </Fold>
+        </>
+      )}
+      {kind === 'socks5' && (
+        <>
+          <div className="fields">
+            {address}
+            {authority('Certificate for signing')}
+            {integration}
+          </div>
+          <Fold set={countSet(at(part, 'ports'), at(part, 'passthrough'))}>
+            {ports}
+            {passthrough}
+          </Fold>
+        </>
+      )}
+    </Card>
+  );
+}
+
+// HttpsFields are those of calls that apps make with https to the proxy itself.
+function HttpsFields({
+  value,
+  certs,
+  to,
+}: {
+  value: Values;
+  certs: Option[];
+  to: (...path: string[]) => (now: unknown) => void;
 }): JSX.Element {
   return (
     <>
-      <Field
-        label="Address of the OTel storage"
-        value={line.endpoint}
-        placeholder="https://collector.acme.example:4318"
-        required={!isAmongOthers('endpoint', line.more)}
-        onChange={(event) => {
-          change({ endpoint: event.target.value });
-        }}
+      <SettingField
+        label="Certificate for https"
+        hint="The certificate apps see, or the authority that signs one for each name."
+        expects="Expects the name of a certificate."
+        kind={{ is: 'choice', options: certs, byDefault: 'None' }}
+        value={valueAt(value, ['tls', 'cert'])}
+        change={to('tls', 'cert')}
       />
-      <Field
-        label="Folder for records that wait"
-        hint="On the machine of the proxy, one for each place. Records wait there while the OTel storage is away."
-        value={line.queueFolder}
-        onChange={(event) => {
-          change({ queueFolder: event.target.value });
+      <SettingField
+        label="Apps are shown"
+        hint=""
+        expects="Expects serve or sign."
+        kind={{
+          is: 'choice',
+          options: [{ value: 'sign', label: 'A certificate signed for each name' }],
+          byDefault: 'The certificate as it is',
         }}
-      />
-      <Field
-        label="Size of that folder"
-        hint="At most, such as 1GiB. At least 64MiB."
-        value={line.queueDisk}
-        onChange={(event) => {
-          change({ queueDisk: event.target.value });
-        }}
+        value={valueAt(value, ['tls', 'mode']) === 'serve' ? undefined : valueAt(value, ['tls', 'mode'])}
+        change={to('tls', 'mode')}
       />
     </>
   );
 }
 
-function Headers({ lines, setLines }: LinesProps<HeaderLine>): JSX.Element {
+// Checks is stage 2: set for you, from the apis of the proxy's integrations.
+function Checks({ place, lines, change }: StageProps & { place: Place }): JSX.Element {
+  const { specChecks } = lines;
+  const to = (name: string): ((now: unknown) => void) =>
+    put(
+      specChecks,
+      (value) => {
+        change({ specChecks: value });
+      },
+      [name],
+    );
   return (
-    <div className="field">
-      {lines.length > 0 && <span>Headers</span>}
-      {lines.map((line) => {
-        const change = (part: Partial<HeaderLine>): void => {
-          setLines(changed(lines, line.key, part));
-        };
-        return (
-          <div key={line.key} className="pair header">
-            <input
-              aria-label="Header"
-              placeholder="Authorization"
-              value={line.name}
-              required
-              onChange={(event) => {
-                change({ name: event.target.value });
-              }}
-            />
-            <select
-              aria-label="Where its value is"
-              value={line.from}
-              onChange={(event) => {
-                change({ from: event.target.value === 'file' ? 'file' : 'env' });
-              }}
-            >
-              <option value="env">is in the variable</option>
-              <option value="file">is in the file</option>
-            </select>
-            <input
-              aria-label="Name of the variable or the file"
-              placeholder={line.from === 'env' ? 'OTLP_AUTHORIZATION' : '/etc/hotline/authorization'}
-              value={line.where}
-              required
-              onChange={(event) => {
-                change({ where: event.target.value });
-              }}
-            />
-            <button
-              type="button"
-              aria-label="Remove the header"
-              onClick={() => {
-                setLines(lines.filter(({ key }) => key !== line.key));
-              }}
-            >
-              <Icon of="close" />
-            </button>
-          </div>
-        );
-      })}
-      {lines.length > 0 && (
-        <small className="soft">
-          The value is a secret, so it is not here: each proxy reads it from a variable or a file on its own machine.
-        </small>
+    <Stage legend="2. Checks" status={{ done: true, says: 'Done' }}>
+      <div className="item line">
+        <span>
+          Set for you. Each call is checked against the spec of its api: a proxy gets the{' '}
+          <Link to={place.of('apis')}>apis</Link> of its integrations.
+        </span>
+        <Fold set={countSet(specChecks['queueMemory'], specChecks['maxRecordedErrors'])}>
+          <SettingField
+            label="Memory for calls waiting to be checked"
+            hint="At most. Calls past it are not checked."
+            expects="Expects a size such as 64MiB."
+            kind={{ is: 'size', byDefault: '64MiB' }}
+            value={specChecks['queueMemory']}
+            change={to('queueMemory')}
+          />
+          <SettingField
+            label="Problems listed in a record at most"
+            hint="Of each side of a call, from 1 to 1,000."
+            expects="Expects a whole number."
+            kind={{ is: 'number', byDefault: 20 }}
+            value={specChecks['maxRecordedErrors']}
+            change={to('maxRecordedErrors')}
+          />
+        </Fold>
+      </div>
+    </Stage>
+  );
+}
+
+// Processing is stage 3: labels on every record, and how batches of records are signed.
+function Processing({ lines, certs, change }: StageProps & { certs: Option[] }): JSX.Element {
+  const { ledger } = lines;
+  const to = (...path: string[]): ((now: unknown) => void) =>
+    put(
+      ledger,
+      (value) => {
+        change({ ledger: value });
+      },
+      path,
+    );
+  return (
+    <Stage
+      legend="3. Processing and signing"
+      hint="Labels go on every record, trace and metric. Records are signed in batches, so that nobody can change them unseen."
+      status={{ done: true, says: 'Done' }}
+    >
+      <div className="item">
+        <Pairs
+          label="Labels on every record"
+          name={{ label: 'Label', example: 'service.name' }}
+          value={{ label: 'Its value', example: 'invoices-proxy' }}
+          add="Add a label"
+          rows={lines.labels}
+          change={(labels) => {
+            change({ labels });
+          }}
+        />
+        <div className="fields">
+          <SettingField
+            label="A batch closes every"
+            hint="Or sooner, when it is full."
+            expects="Expects a duration such as 10s."
+            kind={{ is: 'duration', byDefault: '10s' }}
+            value={valueAt(ledger, ['batch', 'every'])}
+            change={to('batch', 'every')}
+          />
+          <SettingField
+            label="or at this many records"
+            hint=""
+            expects="Expects a whole number."
+            kind={{ is: 'number', byDefault: 65_536 }}
+            value={valueAt(ledger, ['batch', 'maxRecords'])}
+            change={to('batch', 'maxRecords')}
+          />
+          <SettingField
+            label="Key of each hour"
+            hint="The strongest first."
+            expects="Expects a key type such as ml-dsa-87."
+            kind={{
+              is: 'choice',
+              options: hourlyKeyTypes.slice(1).map((type) => ({ value: type, label: type })),
+              byDefault: `${hourlyKeyTypes[0] ?? ''}, the default`,
+            }}
+            value={valueAt(ledger, ['signing', 'hourlyKeyType'])}
+            change={to('signing', 'hourlyKeyType')}
+          />
+          <SettingField
+            label="Signed under"
+            hint="A certificate authority that whoever checks the records trusts."
+            expects="Expects the name of a certificate authority."
+            kind={{ is: 'choice', options: certs, byDefault: 'Nothing: each batch signs itself' }}
+            value={valueAt(ledger, ['signing', 'cert'])}
+            change={to('signing', 'cert')}
+          />
+        </div>
+      </div>
+    </Stage>
+  );
+}
+
+const signals: readonly Option[] = [
+  { value: 'logs', label: 'Records' },
+  { value: 'traces', label: 'Traces' },
+  { value: 'metrics', label: 'Metrics' },
+];
+
+// Exporters is stage 4: the OpenTelemetry collectors, each a card titled by its address.
+function Exporters({ lines, change }: StageProps): JSX.Element {
+  const { exporters, telemetry } = lines;
+  const ticked = exporters.some(({ sendsTelemetry }) => sendsTelemetry);
+  const elsewhere = valueAt(telemetry, ['otlp', 'endpoint']);
+  return (
+    <Stage
+      legend="4. Records go to"
+      hint="OpenTelemetry collectors. Each gets all records. The one ticked also gets the proxy's own health numbers, for the organization's observability source."
+      status={
+        exporters.length === 0
+          ? { done: false, says: 'Needs a collector' }
+          : ticked
+            ? { done: true, says: `Done, ${counted(exporters.length, 'collector', 'collectors')}` }
+            : { done: false, says: 'Needs a collector for health numbers' }
+      }
+    >
+      {!ticked && elsewhere !== undefined && (
+        <Note kind="info">
+          {exporters.some(({ value }) => JSON.stringify(value['endpoint']) === JSON.stringify(elsewhere))
+            ? `The proxy's own health numbers go to ${titleOf(elsewhere)} with other connection settings than its collector here. Tick that collector to use its settings.`
+            : `The proxy's own health numbers go to ${titleOf(elsewhere)}, where none of these collectors is. Tick one to send them there instead.`}
+        </Note>
       )}
+      {!ticked && (Object.keys(telemetry).length > 0 || lines.resource.length > 0) && (
+        <fieldset className="item" aria-label="The proxy's own health numbers">
+          <div className="title">
+            <h3>The proxy&apos;s own health numbers</h3>
+          </div>
+          <div className="fields">
+            <SettingField
+              label="Health numbers every"
+              expects="Expects a duration such as 1m."
+              kind={{ is: 'duration', byDefault: '1m' }}
+              value={valueAt(telemetry, ['otlp', 'metricInterval'])}
+              change={put(
+                telemetry,
+                (now) => {
+                  change({ telemetry: now });
+                },
+                ['otlp', 'metricInterval'],
+              )}
+            />
+            <OwnNumbers lines={lines} change={change} />
+          </div>
+        </fieldset>
+      )}
+      {exporters.length === 0 && <p className="soft">Nowhere yet: add the collector of the observability source.</p>}
+      {exporters.map((line) => (
+        <Collector
+          key={line.key}
+          line={line}
+          lines={lines}
+          change={change}
+          remove={() => {
+            change({ exporters: exporters.filter(({ key }) => key !== line.key) });
+          }}
+        />
+      ))}
       <div>
         <button
           type="button"
           onClick={() => {
-            setLines([...lines, { key: nextKey(lines), name: '', from: 'env', where: '' }]);
+            change({ exporters: [...exporters, newExporter(nextKey(exporters))] });
           }}
         >
-          Add a header, such as a login
+          Add a collector
         </button>
       </div>
-    </div>
+    </Stage>
   );
 }
 
-interface SectionProps {
-  legend: string;
-  hint: string;
-  add: string;
-  onAdd: () => void;
-  children: ReactNode;
-}
-
-function Section({ legend, hint, add, onAdd, children }: SectionProps): JSX.Element {
-  return (
-    <fieldset>
-      <legend>{legend}</legend>
-      <small className="soft">{hint}</small>
-      {children}
-      <div>
-        <button type="button" onClick={onAdd}>
-          {add}
-        </button>
-      </div>
-    </fieldset>
-  );
-}
-
-function Block({ label, remove, children }: { label: string; remove: () => void; children: ReactNode }): JSX.Element {
-  return (
-    <fieldset className="block" aria-label={label}>
-      <div>{children}</div>
-      <button type="button" className="flat" aria-label={`Remove: ${label}`} onClick={remove}>
-        <Icon of="close" />
-      </button>
-    </fieldset>
-  );
-}
-
-// More is for the settings that have no field, as they stand in a proxy's config file.
-function More({
-  of,
-  example = '{ "socks5": {} }',
-  open = false,
+function Collector({
+  line,
+  lines,
   change,
-}: {
-  of: string;
-  example?: string;
-  open?: boolean;
-  change: (more: string) => void;
-}): JSX.Element {
-  const [first] = useState(of !== '');
+  remove,
+}: StageProps & { line: ExporterLine; remove: () => void }): JSX.Element {
+  const { value } = line;
+  const set = (part: Partial<ExporterLine>): void => {
+    change({ exporters: changed(lines.exporters, line.key, part) });
+  };
+  const at = (...path: string[]): unknown => valueAt(value, path);
+  const to = (...path: string[]): ((now: unknown) => void) =>
+    put(
+      value,
+      (now) => {
+        set({ value: now });
+      },
+      path,
+    );
+  const own = (...path: string[]): ((now: unknown) => void) =>
+    put(
+      lines.telemetry,
+      (telemetry) => {
+        change({ telemetry });
+      },
+      ['otlp', ...path],
+    );
+  const disabled = valueAt(lines.telemetry, ['disable']);
+  const address = titleOf(at('endpoint'));
   return (
-    <details open={open || first}>
-      <summary>Other settings</summary>
-      <textarea
-        aria-label="Other settings, as JSON"
-        rows={4}
-        spellCheck={false}
-        placeholder={example}
-        value={of}
-        onChange={(event) => {
-          change(event.target.value);
+    <Card
+      title={
+        address === ''
+          ? 'A new collector'
+          : referenceOf(at('endpoint')) === undefined
+            ? address
+            : `Collector at ${address}`
+      }
+      remove={remove}
+    >
+      <label className="pick tick sends-own">
+        <input
+          type="radio"
+          name="health"
+          checked={line.sendsTelemetry}
+          onChange={() => {
+            // The proxy sends its own numbers to one place only (Q79, Q98).
+            change({
+              exporters: lines.exporters.map((other) => ({ ...other, sendsTelemetry: other.key === line.key })),
+            });
+          }}
+        />
+        Also gets the proxy&apos;s own health numbers
+      </label>
+      <div className="fields">
+        <SettingField
+          label="Address of the collector"
+          hint="Such as https://collector.acme.example:4318."
+          expects="Expects an address such as https://collector:4318."
+          kind={{ is: 'text', example: 'https://collector.acme.example:4318' }}
+          value={at('endpoint')}
+          required
+          change={to('endpoint')}
+        />
+        {line.sendsTelemetry && (
+          <SettingField
+            label="Health numbers every"
+            hint=""
+            expects="Expects a duration such as 1m."
+            kind={{ is: 'duration', byDefault: '1m' }}
+            value={valueAt(lines.telemetry, ['otlp', 'metricInterval'])}
+            change={own('metricInterval')}
+          />
+        )}
+      </div>
+      <Pairs
+        label="Headers"
+        name={{ label: 'Header', example: 'Authorization' }}
+        value={{ label: 'Its value', example: 'OTLP_AUTHORIZATION' }}
+        add="Add a header, such as a login"
+        secret
+        rows={line.headers}
+        change={(headers) => {
+          set({ headers });
         }}
       />
-      <small className="soft">As JSON, with the names they have in the config file of a proxy.</small>
+      <div className="fields">
+        <SettingField
+          label="Folder for records that wait"
+          hint="On the machine of the proxy, one for each collector. Records wait there while the collector is away."
+          expects="Expects the path of a folder."
+          kind={{ is: 'text', example: '/var/lib/hotline/queue' }}
+          value={at('queueFolder')}
+          change={to('queueFolder')}
+        />
+        <SettingField
+          label="Size of that folder"
+          hint="At most. At least 64MiB."
+          expects="Expects a size such as 1GiB."
+          kind={{ is: 'size' }}
+          value={at('queueDisk')}
+          change={to('queueDisk')}
+        />
+      </div>
+      <Fold
+        set={countSet(
+          at('tls'),
+          at('signals'),
+          at('compression'),
+          at('h2c'),
+          at('queueSize'),
+          at('logInterval'),
+          at('traceInterval'),
+          at('metricInterval'),
+          at('temporality'),
+          at('dropIdleSeriesAfter'),
+          at('maxSeriesPerMetric'),
+          ...(line.sendsTelemetry ? [lines.resource.length === 0 ? undefined : lines.resource, disabled] : []),
+        )}
+      >
+        <h4>Sending</h4>
+        <SettingField
+          label="Sends"
+          hint="All three when all are ticked."
+          expects="Expects a list of logs, traces and metrics."
+          kind={{ is: 'ticks', options: signals }}
+          value={at('signals')}
+          change={to('signals')}
+        />
+        <SettingField
+          label="Compression"
+          expects="Expects gzip or none."
+          kind={{ is: 'choice', options: [{ value: 'none', label: 'None' }], byDefault: 'gzip, the default' }}
+          value={at('compression')}
+          change={to('compression')}
+        />
+        <SettingField
+          label="HTTP/2 without TLS"
+          hint="Only for an http:// address."
+          expects="Expects true or false."
+          kind={{ is: 'tick', on: 'true' }}
+          value={at('h2c')}
+          change={to('h2c')}
+        />
+        <SettingField
+          label="Records waiting in memory"
+          hint="At most, before they wait in the folder."
+          expects="Expects a whole number."
+          kind={{ is: 'number', byDefault: 10_000 }}
+          value={at('queueSize')}
+          change={to('queueSize')}
+        />
+        <h4>Security</h4>
+        <label className="pick tick">
+          <input
+            type="checkbox"
+            checked={'tls' in value}
+            onChange={(event) => {
+              const { tls: _tls, ...rest } = value;
+              set({ value: event.target.checked ? { ...value, tls: {} } : rest });
+            }}
+          />
+          Uses TLS files of its own
+        </label>
+        {'tls' in value && (
+          <>
+            <SettingField
+              label="Certificate authority file"
+              hint="To trust the collector's certificate."
+              expects="Expects the path of a file."
+              kind={{ is: 'text', example: '/etc/hotline/collector-ca.pem' }}
+              value={at('tls', 'ca')}
+              change={put(
+                value,
+                (now) => {
+                  set({ value: now });
+                },
+                ['tls', 'ca'],
+                1,
+              )}
+            />
+            <SettingField
+              label="Client certificate file"
+              expects="Expects the path of a file."
+              kind={{ is: 'text', example: '/etc/hotline/client.pem' }}
+              value={at('tls', 'cert')}
+              change={put(
+                value,
+                (now) => {
+                  set({ value: now });
+                },
+                ['tls', 'cert'],
+                1,
+              )}
+            />
+            <SettingField
+              label="Its key file"
+              expects="Expects the path of a file."
+              kind={{ is: 'text', example: '/etc/hotline/client-key.pem' }}
+              value={at('tls', 'key')}
+              change={put(
+                value,
+                (now) => {
+                  set({ value: now });
+                },
+                ['tls', 'key'],
+                1,
+              )}
+            />
+          </>
+        )}
+        <h4>Timing</h4>
+        <SettingField
+          label="Records go every"
+          expects="Expects a duration such as 15s."
+          kind={{ is: 'duration', byDefault: '15s' }}
+          value={at('logInterval')}
+          change={to('logInterval')}
+        />
+        <SettingField
+          label="Traces go every"
+          expects="Expects a duration such as 15s."
+          kind={{ is: 'duration', byDefault: '15s' }}
+          value={at('traceInterval')}
+          change={to('traceInterval')}
+        />
+        <SettingField
+          label="Call metrics go every"
+          expects="Expects a duration such as 1m."
+          kind={{ is: 'duration', byDefault: '1m' }}
+          value={at('metricInterval')}
+          change={to('metricInterval')}
+        />
+        <SettingField
+          label="Metrics count"
+          expects="Expects cumulative or delta."
+          kind={{
+            is: 'choice',
+            options: [{ value: 'delta', label: 'Since the last send' }],
+            byDefault: 'Since the start, the default',
+          }}
+          value={at('temporality')}
+          change={to('temporality')}
+        />
+        <SettingField
+          label="Forget a quiet series after"
+          hint="Longer than how often call metrics go."
+          expects="Expects a duration such as 10m."
+          kind={{ is: 'duration', byDefault: '10m' }}
+          value={at('dropIdleSeriesAfter')}
+          change={to('dropIdleSeriesAfter')}
+        />
+        <SettingField
+          label="Series per metric at most"
+          expects="Expects a whole number."
+          kind={{ is: 'number', byDefault: 2000 }}
+          value={at('maxSeriesPerMetric')}
+          change={to('maxSeriesPerMetric')}
+        />
+        {line.sendsTelemetry && (
+          <>
+            <h4>The proxy&apos;s own health numbers</h4>
+            <OwnNumbers lines={lines} change={change} />
+          </>
+        )}
+      </Fold>
+    </Card>
+  );
+}
+
+// Certs are the certificates written in the config itself, at the end of the form
+// behind a quiet link, as shared certificates have their own page.
+function Certs({ place, lines, change }: StageProps & { place: Place }): JSX.Element {
+  const { certs } = lines;
+  return (
+    <details className="written">
+      <summary>{`Certificates written in this config (${certs.length.toLocaleString()})`}</summary>
+      <small className="soft">
+        Certificates are shared by proxy configs: add or change them on the page{' '}
+        <Link to={place.of('certificates')}>Certificates</Link>. These are written in this config only. The files stay
+        on the machine of the proxy; here is only where it finds them.
+      </small>
+      {certs.map((line) => {
+        const set = (part: Partial<PartLine>): void => {
+          change({ certs: changed(certs, line.key, part) });
+        };
+        const to = (name: string): ((now: unknown) => void) =>
+          put(
+            line.value,
+            (value) => {
+              set({ value });
+            },
+            [name],
+          );
+        return (
+          <Card
+            key={line.key}
+            title={`Certificate ${line.name}`}
+            remove={() => {
+              change({ certs: certs.filter(({ key }) => key !== line.key) });
+            }}
+          >
+            <div className="fields">
+              <Field
+                label="Name"
+                value={line.name}
+                placeholder="our-authority"
+                required
+                onChange={(event) => {
+                  set({ name: event.target.value });
+                }}
+              />
+              <SettingField
+                label="File of the certificate"
+                expects="Expects the path of a file."
+                kind={{ is: 'text', example: '/etc/hotline/ca.pem' }}
+                value={line.value['cert']}
+                required
+                change={to('cert')}
+              />
+              <SettingField
+                label="File of its key"
+                expects="Expects the path of a file."
+                kind={{ is: 'text', example: '/etc/hotline/ca-key.pem' }}
+                value={line.value['key']}
+                required
+                change={to('key')}
+              />
+            </div>
+          </Card>
+        );
+      })}
+      <div>
+        <button
+          type="button"
+          onClick={() => {
+            change({ certs: [...certs, { key: nextKey(certs), name: '', value: {} }] });
+          }}
+        >
+          Add a certificate
+        </button>
+      </div>
     </details>
   );
 }
@@ -940,18 +1193,16 @@ interface ReviewProps {
   place: Place;
   before: ProxyConfig | undefined;
   now: NewProxyConfig;
-  otelStorages: readonly OtelStorage[];
   certificates: readonly Certificate[];
   busy: boolean;
   edit: () => void;
   send: () => void;
 }
 
-function Review({ place, before, now, otelStorages, certificates, busy, edit, send }: ReviewProps): JSX.Element {
+function Review({ place, before, now, certificates, busy, edit, send }: ReviewProps): JSX.Element {
   // The review tells the shared ones by their names, as they are now.
   const withCopies = {
     ...now,
-    otelStorages: otelStorages.filter(({ id }) => now.otelStorageIds?.includes(id) ?? false),
     certificates: certificates.filter(({ id }) => now.certificateIds?.includes(id) ?? false),
   };
   // A listener and the signing name a certificate by its id: people know its name.
@@ -959,7 +1210,7 @@ function Review({ place, before, now, otelStorages, certificates, busy, edit, se
   const named = (value: string | undefined): string | undefined =>
     value === undefined ? undefined : (names.get(value) ?? value);
   const differences = differencesOf(before, withCopies)
-    .map(({ place: where, before: was, now: is }) => ({ place: where, before: named(was), now: named(is) }))
+    .map(({ key, names: where, before: was, now: is }) => ({ key, names: where, before: named(was), now: named(is) }))
     .filter((each) => each.before !== each.now);
   return (
     <div className="card" tabIndex={-1} ref={focusHere}>
@@ -985,9 +1236,9 @@ function Review({ place, before, now, otelStorages, certificates, busy, edit, se
 export function Differences({ of }: { of: Difference[] }): JSX.Element {
   return (
     <Table of="settings" names={{ Setting: '', Before: '', Now: '' }}>
-      {of.map(({ place, before, now }) => (
-        <li key={place} className="row">
-          <b>{place}</b>
+      {of.map(({ key, names, before, now }) => (
+        <li key={key} className="row">
+          <Path names={names} />
           <span className="value">{before ?? <span className="soft">None</span>}</span>
           <span className="value">{now ?? <span className="soft">None</span>}</span>
         </li>
@@ -1029,5 +1280,41 @@ function Reach({ place, id, tags }: { place: Place; id: string; tags: Tags }): J
         </p>
       )}
     </Note>
+  );
+}
+
+// OwnNumbers are the settings of the proxy's own health numbers besides where they go:
+// labels of where the proxy runs, and the numbers not sent.
+function OwnNumbers({ lines, change }: StageProps): JSX.Element {
+  return (
+    <>
+      <Pairs
+        label="Labels of where the proxy runs"
+        name={{ label: 'Label', example: 'deployment.environment' }}
+        value={{ label: 'Its value', example: 'prod' }}
+        add="Add a label"
+        rows={lines.resource}
+        change={(resource) => {
+          change({ resource });
+        }}
+      />
+      <SettingField
+        label="Numbers not sent"
+        expects="Expects a list of the names of metrics."
+        kind={{
+          is: 'checklist',
+          options: ownMetrics,
+          says: (count) => (count === 0 ? 'All are sent.' : `${count.toLocaleString()} not sent.`),
+        }}
+        value={valueAt(lines.telemetry, ['disable'])}
+        change={put(
+          lines.telemetry,
+          (telemetry) => {
+            change({ telemetry });
+          },
+          ['disable'],
+        )}
+      />
+    </>
   );
 }

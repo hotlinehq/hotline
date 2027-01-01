@@ -2,330 +2,336 @@
 import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 
 // A version saved before a telemetry section was needed has none. A saved one
-// has copies of the OTel storages and certificates it uses; one to save names
-// them by their ids.
+// has copies of the certificates it uses; one to save names them by their ids.
 type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> &
-  Partial<
-    Pick<
-      NewProxyConfig,
-      'telemetry' | 'records' | 'ledger' | 'specChecks' | 'otelStorageIds' | 'certificateIds' | 'telemetryOtelStorageId'
-    >
-  > &
-  Partial<Pick<ProxyConfig, 'otelStorages' | 'certificates'>>;
-type Values = Record<string, unknown>;
+  Partial<Pick<NewProxyConfig, 'telemetry' | 'records' | 'ledger' | 'specChecks' | 'certificateIds'>> &
+  Partial<Pick<ProxyConfig, 'certificates'>>;
+export type Values = Record<string, unknown>;
 
-// key tells the lines of a form apart while their text changes. more is JSON, with the
-// settings that the form has no field for, so that none gets lost.
-export interface ListenerLine {
+// The form keeps each part of a config as the config file writes it, and each field
+// reads and writes one place in it, so no setting gets lost and none needs a field
+// of JSON (Peter, 2026-12-31, config page Q2). Only names that people pick, those of
+// listeners, certificates, headers and labels, are lines of their own, so that one
+// can be typed without the others moving. key tells the lines apart while their text
+// changes.
+
+// PairLine is a name that people pick, with its value: a text, or where the proxy
+// reads it on its machine.
+export interface PairLine {
   key: number;
   name: string;
-  address: string;
-  // authority is the name of the certificates that open the calls apps make with https.
-  authority: string;
-  more: string;
+  value: unknown;
 }
 
-export interface CertLine {
+// PartLine is a listener or a certificate, under its name.
+export interface PartLine {
   key: number;
   name: string;
-  cert: string;
-  keyFile: string;
-  more: string;
+  value: Values;
 }
 
-export interface HeaderLine {
-  key: number;
-  name: string;
-  from: 'env' | 'file';
-  where: string;
-}
-
+// ExporterLine is an OpenTelemetry collector: its otlp section, but its headers.
 export interface ExporterLine {
   key: number;
-  // kind is other for what the form has no fields for, written as JSON.
-  kind: 'otlp' | 'other';
-  endpoint: string;
-  headers: HeaderLine[];
-  queueFolder: string;
-  queueDisk: string;
-  more: string;
-  // sendsTelemetry says that the proxy's own numbers go to this OTel storage
-  // too, as the telemetry section, each metricInterval: a minute when it is
-  // empty (Q98).
+  value: Values;
+  headers: PairLine[];
+  // sendsTelemetry says that the proxy's own numbers go to this collector too, as
+  // the telemetry section (Q98).
   sendsTelemetry: boolean;
-  metricInterval: string;
-}
-
-export interface LabelLine {
-  key: number;
-  name: string;
-  value: string;
 }
 
 export interface SettingLines {
-  listeners: ListenerLine[];
-  // certs and exporters are those written in the config itself, from before
-  // OTel storages and certificates were shared.
-  certs: CertLine[];
+  listeners: PartLine[];
+  // certs are those written in the config itself.
+  certs: PartLine[];
+  // exporters are the OpenTelemetry collectors that get the records, each written
+  // in the config (Peter, 2026-12-31: shared OTel storages went).
   exporters: ExporterLine[];
-  // OTel storages and certificates are the ids of the shared ones it uses.
-  otelStorages: string[];
+  // certificates are the ids of the shared ones it uses.
   certificates: string[];
-  // telemetryTo is the id of the OTel storage the proxy's own numbers go to,
-  // each telemetryEvery, when no exporter line is ticked for it.
-  telemetryTo: string;
-  telemetryEvery: string;
-  // telemetry holds what the telemetry section says besides the OTel storage
-  // the form sends the proxy's own numbers to, so that none of it gets lost.
+  // telemetry is the telemetry section, but the connection that the ticked
+  // collector gives it and its resource.
   telemetry: Values;
-  // labels are put on every record, trace and metric; hourlyKeyType and
-  // signingCert say how batches of records are signed (stage 3).
-  labels: LabelLine[];
-  hourlyKeyType: string;
-  signingCert: string;
-  // kept is what records, ledger and specChecks say besides, sent back as it
-  // came.
-  kept: Pick<Settings, 'records' | 'ledger' | 'specChecks'>;
+  resource: PairLine[];
+  // labels are put on every record, trace and metric: the steps of
+  // records.transform, as labels are their only kind.
+  labels: PairLine[];
+  records: Values;
+  ledger: Values;
+  specChecks: Values;
 }
 
 export const nextKey = (lines: readonly { key: number }[]): number => Math.max(-1, ...lines.map(({ key }) => key)) + 1;
 
+export const isValues = (value: unknown): value is Values =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// Reference is a setting the proxy reads on its machine: { env: NAME } reads a
+// variable, { file: path } a file (Peter, 2026-12-20). Any setting may be one (Q3).
+// The form reads it as where it comes from and what it names, so that a field asks
+// one thing, not which of two keys a value has.
+export interface Reference {
+  from: 'env' | 'file';
+  where: string;
+}
+
+export function referenceOf(value: unknown): Reference | undefined {
+  if (!isValues(value)) return undefined;
+  const entries = Object.entries(value);
+  if (entries.length !== 1) return undefined;
+  const [[from, where] = ['', '']] = entries;
+  if ((from !== 'env' && from !== 'file') || typeof where !== 'string') return undefined;
+  return { from, where };
+}
+
+export const referenceTo = ({ from, where }: Reference): Values => ({ [from]: where });
+
+// valueAt is what stands at a path of keys, undefined where nothing does.
+export function valueAt(values: unknown, path: readonly string[]): unknown {
+  let here = values;
+  for (const name of path) {
+    if (!isValues(here)) return undefined;
+    here = here[name];
+  }
+  return here;
+}
+
+// withValue gives values with value at path. Undefined takes the setting out, and so
+// does an empty list; a section left empty goes too, except the first keep keys of
+// path, such as the kind of a listener.
+export function withValue(values: Values, path: readonly string[], value: unknown, keep = 0): Values {
+  const [name, ...rest] = path;
+  if (name === undefined) return values;
+  const inner =
+    rest.length === 0 ? value : withValue(isValues(values[name]) ? values[name] : {}, rest, value, keep - 1);
+  const empty =
+    inner === undefined ||
+    (Array.isArray(inner) && inner.length === 0) ||
+    (rest.length > 0 && keep <= 0 && isValues(inner) && Object.keys(inner).length === 0);
+  const { [name]: _gone, ...others } = values;
+  return empty ? others : { ...values, [name]: inner };
+}
+
+// Ingress is the kind of a listener, by the part that it has (docs/proxy-listeners.md).
+export type Ingress = 'plain' | 'https' | 'tunnels' | 'firewall' | 'capture' | 'socks5';
+
+export const ingresses: readonly { kind: Ingress; name: string; says: string; part?: string; address: string }[] = [
+  { kind: 'plain', name: 'Plain calls', says: 'Apps send http to the proxy.', address: 'tcp://:8080' },
+  {
+    kind: 'https',
+    name: 'Calls with https',
+    says: "Apps call the proxy's own address with https.",
+    part: 'tls',
+    address: 'tcp://:8443',
+  },
+  {
+    kind: 'tunnels',
+    name: 'Tunnels',
+    says: 'Apps set the proxy as their http proxy.',
+    part: 'connect',
+    address: 'tcp://:8080',
+  },
+  {
+    kind: 'firewall',
+    name: 'Sent by a firewall',
+    says: 'The firewall turns calls aside to the proxy.',
+    part: 'transparent',
+    address: 'tcp://:15001',
+  },
+  {
+    kind: 'capture',
+    name: 'The Mac capture app',
+    says: 'Hotline Capture hands over the calls of chosen apps.',
+    part: 'capture',
+    address: 'unix:///var/run/hotline/capture.sock',
+  },
+  {
+    kind: 'socks5',
+    name: 'SOCKS5',
+    says: 'Apps set the proxy as their SOCKS5 proxy.',
+    part: 'socks5',
+    address: 'tcp://:1080',
+  },
+];
+
+// ingressOf is the kind of a listener. A listener that tunnels may take calls with
+// https directly too, and is a tunnel.
+export function ingressOf(listener: Values): Ingress {
+  const order: Ingress[] = ['firewall', 'capture', 'socks5', 'tunnels', 'https'];
+  return order.find((kind) => partOf(kind) in listener) ?? 'plain';
+}
+
+// partOf is the part of a listener that makes it of a kind, none for plain calls.
+export const partOf = (kind: Ingress): string => ingresses.find((each) => each.kind === kind)?.part ?? '';
+
+// newListener is one of a kind, named by its kind as no other listener is, as the
+// name is only a key of the config file.
+export function newListener(kind: Ingress, lines: readonly PartLine[]): PartLine {
+  const part = partOf(kind);
+  const address = ingresses.find((each) => each.kind === kind)?.address ?? '';
+  const names = new Set(lines.map(({ name }) => name.trim()));
+  let name: string = kind;
+  for (let count = 2; names.has(name); count++) name = `${kind}-${count.toString()}`;
+  return { key: nextKey(lines), name, value: { address, ...(part === '' ? {} : { [part]: {} }) } };
+}
+
 export const newExporter = (key: number): ExporterLine => ({
   key,
-  kind: 'otlp',
-  endpoint: '',
+  value: { endpoint: '', queueFolder: `/var/lib/hotline/queue/${(key + 1).toString()}`, queueDisk: '1GiB' },
   headers: [],
-  queueFolder: `/var/lib/hotline/queue/${key + 1}`,
-  queueDisk: '1GiB',
-  more: '',
   sendsTelemetry: false,
-  metricInterval: '',
 });
 
-export const newListener = (key: number): ListenerLine => ({ key, name: '', address: '', authority: '', more: '' });
-
 export const newSettings: SettingLines = {
-  listeners: [{ ...newListener(0), name: 'apps', address: 'tcp://:8080' }],
+  listeners: [{ key: 0, name: 'tunnels', value: { address: 'tcp://:8080', connect: {} } }],
   certs: [],
   exporters: [],
-  otelStorages: [],
   certificates: [],
-  telemetryTo: '',
-  telemetryEvery: '',
   telemetry: {},
+  resource: [],
   labels: [],
-  hourlyKeyType: '',
-  signingCert: '',
-  kept: {},
+  records: {},
+  ledger: {},
+  specChecks: {},
 };
 
 // hourlyKeyTypes are the keys a proxy can sign batches with, the strongest first.
 export const hourlyKeyTypes = ['ml-dsa-87', 'ml-dsa-65', 'ml-dsa-44', 'ed25519'];
 
-const isValues = (value: unknown): value is Values =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const textOf = (value: unknown): string => (typeof value === 'string' ? value : '');
-const jsonOf = (values: Values): string =>
-  Object.keys(values).length === 0 ? '' : JSON.stringify(values, undefined, 2);
+// ownMetrics are the numbers the proxy sends about itself, which telemetry.disable
+// may turn off, as hotline-proxy-config's OwnMetrics names them.
+export const ownMetrics = [
+  'http.server.active_requests',
+  'hotline.app_tls.failures',
+  'hotline.exporter.queue.size',
+  'hotline.exporter.queue.oldest.age',
+  'hotline.exporter.queue.disk.usage',
+  'hotline.exporter.sent',
+  'hotline.exporter.dropped',
+  'hotline.certificate.not_after',
+  'hotline.spec_check.dropped',
+  'hotline.spec_check.queue.size',
+  'hotline.spec_check.queue.memory.usage',
+  'hotline.panics.caught',
+  'hotline.integration.waiting',
+  'hotline.integration.unknown',
+  'hotline.integration.not_confirmed',
+  'go.memory.used',
+  'go.memory.allocated',
+  'go.memory.limit',
+  'go.memory.gc.goal',
+  'go.goroutine.count',
+  'process.cpu.time',
+];
 
-// taken gives the settings that are texts, which have a field, and the others.
-function taken(from: unknown, names: readonly string[]): { texts: Values; rest: Values } {
-  const values = Object.entries(isValues(from) ? from : {});
-  const has = ([name, value]: [string, unknown]): boolean => names.includes(name) && typeof value === 'string';
-  return {
-    texts: Object.fromEntries(values.filter(has)),
-    rest: Object.fromEntries(values.filter((entry) => !has(entry))),
-  };
-}
+const pairsOf = (values: unknown): PairLine[] =>
+  Object.entries(isValues(values) ? values : {}).map(([name, value], key) => ({ key, name, value }));
+
+const partsOf = (values: unknown): PartLine[] =>
+  Object.entries(isValues(values) ? values : {}).map(([name, value], key) => ({
+    key,
+    name,
+    value: isValues(value) ? value : {},
+  }));
+
+// connection is what the telemetry section takes from the ticked collector.
+const connection = new Set(['endpoint', 'headers', 'tls', 'compression', 'h2c']);
 
 export function settingLinesOf({
   listeners,
   certs = {},
   exporters,
   telemetry = {},
-  records,
-  ledger,
-  specChecks,
-  otelStorages = [],
+  records = {},
+  ledger = {},
+  specChecks = {},
   certificates = [],
-  telemetryOtelStorageId = '',
 }: Settings): SettingLines {
-  const lines = exporters.map(exporterLineOf);
-  const processing = processingLinesOf(records, ledger);
+  const lines = exporters.map((exporter, key): ExporterLine => {
+    const otlp = isValues(exporter['otlp']) ? exporter['otlp'] : {};
+    const { headers, ...value } = otlp;
+    // Headers written as nothing stay as they were written.
+    if (pairsOf(headers).length === 0) return { key, value: otlp, headers: [], sendsTelemetry: false };
+    return { key, value, headers: pairsOf(headers), sendsTelemetry: false };
+  });
   return {
-    listeners: Object.entries(listeners).map(([name, listener], key) => {
-      const { texts, rest } = taken(listener, ['address']);
-      const connect = taken(rest['connect'], ['cert']);
-      const authority = textOf(connect.texts['cert']);
-      if (authority !== '') {
-        delete rest['connect'];
-        if (Object.keys(connect.rest).length > 0) rest['connect'] = connect.rest;
-      }
-      return { key, name, address: textOf(texts['address']), authority, more: jsonOf(rest) };
-    }),
-    certs: Object.entries(certs).map(([name, pair], key) => {
-      const { texts, rest } = taken(pair, ['cert', 'key']);
-      return { key, name, cert: textOf(texts['cert']), keyFile: textOf(texts['key']), more: jsonOf(rest) };
-    }),
-    otelStorages: otelStorages.map(({ id }) => id),
+    listeners: partsOf(listeners),
+    certs: partsOf(certs),
     certificates: certificates.map(({ id }) => id),
-    ...telemetryLinesOf(lines, telemetry, telemetryOtelStorageId),
-    ...processing,
-    kept: { ...processing.kept, ...(specChecks === undefined ? {} : { specChecks }) },
+    ...telemetryLinesOf(lines, telemetry),
+    labels: pairsOf(labelsOf(records)),
+    records,
+    ledger,
+    specChecks,
   };
 }
 
-// processingLinesOf takes the labels of the first labels step and how batches
-// are signed out of records and ledger, and keeps the rest as it is.
-function processingLinesOf(
-  records: Values | undefined,
-  ledger: Values | undefined,
-): Pick<SettingLines, 'labels' | 'hourlyKeyType' | 'signingCert' | 'kept'> {
-  const kept: SettingLines['kept'] = {};
-  const steps = Array.isArray(records?.['transform']) ? [...(records['transform'] as unknown[])] : [];
-  const at = steps.findIndex((step) => isValues(step) && Object.keys(step).length === 1 && isValues(step['labels']));
-  const labels: LabelLine[] = [];
-  const step: unknown = steps[at];
-  const written = isValues(step) && isValues(step['labels']) ? Object.entries(step['labels']) : [];
-  if (written.length > 0 && written.every(([, value]) => typeof value === 'string')) {
-    labels.push(...written.map(([label, value], key) => ({ key, name: label, value: textOf(value) })));
-    steps.splice(at, 1);
-  }
-  if (records !== undefined) {
-    const { transform: _transform, ...rest } = records;
-    const others = steps.length === 0 ? rest : { ...rest, transform: steps };
-    if (Object.keys(others).length > 0 || labels.length === 0) kept.records = others;
-  }
-  const signing = taken(ledger?.['signing'], ['hourlyKeyType', 'cert']);
-  if (ledger !== undefined) {
-    const { signing: _signing, ...rest } = ledger;
-    const others = Object.keys(signing.rest).length === 0 ? rest : { ...rest, signing: signing.rest };
-    if (Object.keys(others).length > 0) kept.ledger = others;
-  }
-  return {
-    labels,
-    hourlyKeyType: textOf(signing.texts['hourlyKeyType']),
-    signingCert: textOf(signing.texts['cert']),
-    kept,
-  };
+// labelsOf are the labels of the steps of records.transform: later labels win over
+// earlier ones, as when the steps run one after another.
+function labelsOf(records: Values): Values {
+  const steps: unknown[] = Array.isArray(records['transform']) ? records['transform'] : [];
+  const labels: Values = {};
+  for (const step of steps) if (isValues(step) && isValues(step['labels'])) Object.assign(labels, step['labels']);
+  return labels;
 }
 
-// telemetryLinesOf is the shared OTel storage that gets the proxy's own numbers, by its
-// id, or else ticks the OTel storage written in the config that the telemetry section
-// sends to, at the same address, a slash at the end aside, with the same headers. A
-// section that sends elsewhere stays as it is.
+// collectorOf is the otlp section of a collector, as it is sent. Two headers of one
+// name are said on review, so this never throws.
+const collectorOf = ({ value, headers }: ExporterLine): Values =>
+  headers.length === 0 ? value : { ...value, headers: Object.fromEntries(headers.map((row) => [row.name, row.value])) };
+
+// freeNames are the keys under which people pick the names, as the proxy reads them.
+const freeNames = new Set(['tags', 'labels', 'resource', 'headers']);
+
+// sorted is a value with the keys of each object in one order, so that two written
+// in another order compare the same.
+const sorted = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(sorted)
+    : isValues(value)
+      ? Object.fromEntries(
+          Object.entries(value)
+            .toSorted(([a], [b]) => (a < b ? -1 : 1))
+            .map(([name, each]) => [name, sorted(each)]),
+        )
+      : value;
+
+// connectionOf is what the telemetry section takes from the ticked collector. No
+// headers and headers written as nothing are the same.
+const connectionOf = (otlp: Values): string =>
+  JSON.stringify(
+    [...connection].map((name) => {
+      const value = otlp[name];
+      return name === 'headers' && isValues(value) && Object.keys(value).length === 0 ? null : sorted(value ?? null);
+    }),
+  );
+
+// telemetryLinesOf ticks the collector whose connection the telemetry section has,
+// all of it the same. A section that sends elsewhere, or in another way, stays as
+// it is, and the form shows its settings apart.
 function telemetryLinesOf(
   lines: ExporterLine[],
   telemetry: Values,
-  to: string,
-): Pick<SettingLines, 'exporters' | 'telemetry' | 'telemetryTo' | 'telemetryEvery'> {
-  const { otlp, ...others } = telemetry;
-  const { texts, rest } = taken(otlp, ['endpoint', 'metricInterval']);
-  if (to !== '') {
-    delete rest['headers'];
-    const kept = Object.keys(rest).length === 0 ? others : { ...others, otlp: rest };
-    return { exporters: lines, telemetry: kept, telemetryTo: to, telemetryEvery: textOf(texts['metricInterval']) };
-  }
-  const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : [];
-  delete rest['headers'];
-  const sameHeaders = (line: ExporterLine): boolean =>
-    headers !== undefined && writtenAs(line.headers) === writtenAs(headers);
-  const at = lines.findIndex(
-    (line) =>
-      line.kind === 'otlp' &&
-      line.endpoint !== '' &&
-      sameAddress(line.endpoint, textOf(texts['endpoint'])) &&
-      sameHeaders(line),
-  );
-  const left = Object.keys(rest).length === 0 ? others : { ...others, otlp: rest };
-  if (at !== -1)
-    return {
-      exporters: lines.map((line, n) =>
-        n === at ? { ...line, sendsTelemetry: true, metricInterval: textOf(texts['metricInterval']) } : line,
-      ),
-      telemetry: left,
-      telemetryTo: '',
-      telemetryEvery: '',
-    };
-  return { exporters: lines, telemetry, telemetryTo: '', telemetryEvery: '' };
-}
-
-// writtenAs is how headers are written, to compare them: headers named
-// twice are said only on review, so this never throws.
-const writtenAs = (headers: HeaderLine[]): string =>
-  JSON.stringify(headers.map(({ name, from, where }) => [name.trim(), from, where.trim()]));
-
-// sameAddress compares two addresses as the control plane does.
-const sameAddress = (a: string, b: string): boolean => a.replace(/\/$/, '') === b.replace(/\/$/, '');
-
-// headersIn are the headers of lines, each with where the proxy finds its value.
-const headersIn = (headers: HeaderLine[]): Values =>
-  named(headers, 'headers', ({ from, where }) => ({ [from]: where.trim() }));
-
-export function exporterLineOf(exporter: Values, key: number): ExporterLine {
-  const [kind, ...others] = Object.keys(exporter);
-  if (others.length > 0 || kind !== 'otlp') return { ...newExporter(key), kind: 'other', more: jsonOf(exporter) };
-  const { texts, rest } = taken(exporter[kind], ['endpoint', 'queueFolder', 'queueDisk']);
-  const headers = isValues(rest['headers']) ? headerLinesOf(rest['headers']) : undefined;
-  if (headers !== undefined) delete rest['headers'];
+): Pick<SettingLines, 'exporters' | 'telemetry' | 'resource'> {
+  const otlp = isValues(telemetry['otlp']) ? telemetry['otlp'] : undefined;
+  if (otlp === undefined) return { exporters: lines, telemetry, resource: [] };
+  const { resource, ...rest } = otlp;
+  const labels = pairsOf(resource);
+  // A resource written as nothing stays as it was written.
+  const own = labels.length === 0 ? otlp : rest;
+  const at = lines.findIndex((line) => connectionOf(collectorOf(line)) === connectionOf(own));
   return {
-    key,
-    kind,
-    endpoint: textOf(texts['endpoint']),
-    headers: headers ?? [],
-    queueFolder: textOf(texts['queueFolder']),
-    queueDisk: textOf(texts['queueDisk']),
-    more: jsonOf(rest),
-    sendsTelemetry: false,
-    metricInterval: '',
+    exporters: lines.map((line, n) => (n === at ? { ...line, sendsTelemetry: true } : line)),
+    telemetry: {
+      ...telemetry,
+      otlp: at === -1 ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !connection.has(name))),
+    },
+    resource: labels,
   };
-}
-
-function headerLinesOf(headers: Values): HeaderLine[] | undefined {
-  const lines = Object.entries(headers).map(([name, value], key): HeaderLine | undefined => {
-    const { env, file } = isValues(value) ? value : {};
-    if (typeof env === 'string') return { key, name, from: 'env', where: env };
-    return typeof file === 'string' ? { key, name, from: 'file', where: file } : undefined;
-  });
-  const known = lines.filter((line) => line !== undefined);
-  return known.length === lines.length ? known : undefined;
 }
 
 // WrongLine says what in a form cannot be sent.
 export class WrongLine extends Error {}
-
-// valuesIn reads what somebody typed as JSON.
-function valuesIn(more: string, of: string): Values {
-  if (more.trim() === '') return {};
-  let values: unknown;
-  try {
-    values = JSON.parse(more);
-  } catch (error) {
-    throw new WrongLine(`The other settings of ${of} are not JSON: ${error instanceof Error ? error.message : ''}`);
-  }
-  if (!isValues(values)) throw new WrongLine(`The other settings of ${of} have to stand between { and }.`);
-  return values;
-}
-
-// isAmongOthers says whether a setting that has a field is among the other settings, as
-// one that the proxy reads from a variable is.
-export function isAmongOthers(name: string, more: string): boolean {
-  try {
-    return name in valuesIn(more, '');
-  } catch {
-    return false;
-  }
-}
-
-// joined adds what has a field to the other settings, and refuses a setting that stands in
-// both, as one of the two would be lost.
-function joined(rest: Values, fields: Values, of: string): Values {
-  const typed = Object.entries(fields).filter(([, value]) => value !== '');
-  const twice = typed.find(([name]) => name in rest);
-  if (twice !== undefined)
-    throw new WrongLine(`The setting “${twice[0]}” of ${of} is there twice: in its field and in the other settings.`);
-  return { ...rest, ...Object.fromEntries(typed) };
-}
 
 // named gives an object with each line under its name, and refuses a name that is there
 // twice, as one of the two would be lost.
@@ -336,171 +342,152 @@ function named<T extends { name: string }>(lines: readonly T[], what: string, re
   return Object.fromEntries(lines.map((line) => [line.name.trim(), read(line)]));
 }
 
+const headersIn = (headers: readonly PairLine[]): Values => named(headers, 'headers', ({ value }) => value);
+
 // settingsIn gives what the lines say, or throws a WrongLine.
 export function settingsIn({
   listeners,
   certs,
   exporters,
-  otelStorages,
   certificates,
-  telemetryTo,
-  telemetryEvery,
   telemetry,
+  resource,
   labels,
-  hourlyKeyType,
-  signingCert,
-  kept,
+  records,
+  ledger,
+  specChecks,
 }: SettingLines): Required<Pick<Settings, 'telemetry'>> & Settings {
-  const pairs = named(certs, 'certificates', ({ name, cert, keyFile, more }) => {
-    const of = `the certificate “${name}”`;
-    return joined(valuesIn(more, of), { cert: cert.trim(), key: keyFile.trim() }, of);
-  });
+  const collectors = exporters.map(({ value, headers }) => ({
+    otlp: headers.length === 0 ? value : { ...value, headers: headersIn(headers) },
+  }));
+  const written = named(labels, 'labels', ({ value }) => value);
+  // Steps of labels that say what the lines say stay as they were written.
+  const { transform: _transform, ...others } = records;
+  const recordsNow =
+    JSON.stringify(written) === JSON.stringify(labelsOf(records))
+      ? records
+      : { ...others, ...(labels.length === 0 ? {} : { transform: [{ labels: written }] }) };
   return {
-    listeners: named(listeners, 'listeners', ({ name, address, authority, more }) => {
-      const of = `the listener “${name}”`;
-      const others = joined(valuesIn(more, of), { address: address.trim() }, of);
-      if (authority === '') return others;
-      return {
-        ...others,
-        connect: joined(isValues(others['connect']) ? others['connect'] : {}, { cert: authority }, of),
-      };
-    }),
-    ...(certs.length === 0 ? {} : { certs: pairs }),
-    exporters: exporters.map((line, at) => exporterIn(line, `the place for records ${at + 1}`)),
-    ...(otelStorages.length === 0 ? {} : { otelStorageIds: otelStorages }),
+    listeners: named(listeners, 'listeners', ({ value }) => value),
+    ...(certs.length === 0 ? {} : { certs: named(certs, 'certificates', ({ value }) => value) }),
+    exporters: collectors,
     ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
-    ...(telemetryTo === ''
-      ? telemetryIn(exporters, telemetry)
-      : telemetryOfOtelStorage(exporters, telemetry, telemetryTo, telemetryEvery, otelStorages)),
-    ...processingIn(labels, hourlyKeyType, signingCert, kept),
+    telemetry: telemetryIn(exporters, collectors, telemetry, resource),
+    ...(Object.keys(recordsNow).length === 0 ? {} : { records: recordsNow }),
+    ...(Object.keys(ledger).length === 0 ? {} : { ledger }),
+    ...(Object.keys(specChecks).length === 0 ? {} : { specChecks }),
   };
 }
 
-// telemetryOfOtelStorage sends the proxy's own numbers to a shared OTel storage, named by
-// its id: the control plane puts its endpoint and headers into the telemetry section,
-// so they follow a change to it.
-function telemetryOfOtelStorage(
+// telemetryIn is the telemetry section: the ticked collector's connection, and the
+// settings of the proxy's own numbers. Without a tick it is what it was, maybe
+// nothing, which the control plane refuses with why.
+function telemetryIn(
   exporters: readonly ExporterLine[],
+  collectors: readonly { otlp: Values }[],
   telemetry: Values,
-  to: string,
-  every: string,
-  otelStorages: readonly string[],
-): Pick<NewProxyConfig, 'telemetry' | 'telemetryOtelStorageId'> {
-  if (!otelStorages.includes(to))
-    throw new WrongLine('The proxy can send its own health numbers only to an OTel storage that it sends records to.');
-  if (exporters.some(({ kind, sendsTelemetry }) => kind === 'otlp' && sendsTelemetry))
-    throw new WrongLine('The proxy can send its own health numbers to one place only.');
-  const {
-    endpoint: _endpoint,
-    headers: _headers,
-    metricInterval: _interval,
-    ...kept
-  } = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
-  const { otlp: _otlp, ...others } = telemetry;
-  const otlp = { ...kept, ...(every.trim() === '' ? {} : { metricInterval: every.trim() }) };
-  return {
-    telemetry: Object.keys(otlp).length === 0 ? others : { ...others, otlp },
-    telemetryOtelStorageId: to,
-  };
-}
-
-// processingIn puts the labels first among the steps of records, and how batches
-// are signed into ledger, next to what they said besides.
-function processingIn(
-  labels: readonly LabelLine[],
-  hourlyKeyType: string,
-  signingCert: string,
-  { records, ledger, specChecks }: SettingLines['kept'],
-): Pick<Settings, 'records' | 'ledger' | 'specChecks'> {
-  const steps = Array.isArray(records?.['transform']) ? (records['transform'] as unknown[]) : [];
-  const written = labels.length === 0 ? {} : { labels: named(labels, 'labels', ({ value }) => value) };
-  const transform = labels.length === 0 ? steps : [written, ...steps];
-  const recordsNow = { ...records, ...(transform.length === 0 ? {} : { transform }) };
-  if (transform.length === 0) delete recordsNow['transform'];
-  const signing = {
-    ...(isValues(ledger?.['signing']) ? ledger['signing'] : {}),
-    ...(hourlyKeyType === '' ? {} : { hourlyKeyType }),
-    ...(signingCert === '' ? {} : { cert: signingCert }),
-  };
-  const ledgerNow = { ...ledger, ...(Object.keys(signing).length === 0 ? {} : { signing }) };
-  return {
-    ...(Object.keys(recordsNow).length === 0 && records === undefined ? {} : { records: recordsNow }),
-    ...(Object.keys(ledgerNow).length === 0 ? {} : { ledger: ledgerNow }),
-    ...(specChecks === undefined ? {} : { specChecks }),
-  };
-}
-
-// telemetryIn is the telemetry section: the ticked OTel storage's address and
-// headers, how often, and the settings with no field. The tick owns the
-// address, the headers and how often, so none of an earlier section stays.
-function telemetryIn(exporters: ExporterLine[], telemetry: Values): Pick<NewProxyConfig, 'telemetry'> {
-  const ticked = exporters.filter(({ kind, sendsTelemetry }) => kind === 'otlp' && sendsTelemetry);
+  resource: readonly PairLine[],
+): Values {
+  const ticked = exporters.flatMap(({ sendsTelemetry }, at) => (sendsTelemetry ? [collectors[at]?.otlp ?? {}] : []));
   if (ticked.length > 1) throw new WrongLine('The proxy can send its own health numbers to one place only.');
-  const [line] = ticked;
-  // Without a tick it is what it was, maybe nothing, which the control
-  // plane refuses with why.
-  if (line === undefined) return { telemetry };
-  const {
-    endpoint: _endpoint,
-    headers: _headers,
-    metricInterval: _interval,
-    ...kept
-  } = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
-  const every = line.metricInterval.trim();
-  const otlp = {
-    ...kept,
-    endpoint: line.endpoint.trim(),
-    ...(line.headers.length === 0 ? {} : { headers: headersIn(line.headers) }),
-    ...(every === '' ? {} : { metricInterval: every }),
-  };
-  return { telemetry: { ...telemetry, otlp } };
-}
-
-function exporterIn({ kind, endpoint, headers, queueFolder, queueDisk, more }: ExporterLine, of: string): Values {
-  const rest = valuesIn(more, of);
-  if (kind === 'other') return rest;
-  const typed = { endpoint: endpoint.trim(), queueFolder: queueFolder.trim(), queueDisk: queueDisk.trim() };
-  const otlp = joined(rest, { ...typed, ...(headers.length === 0 ? {} : { headers: headersIn(headers) }) }, of);
-  return { otlp };
-}
-
-// otelStorageLineOf and otelStorageIn are the form of a shared OTel storage: the
-// settings of an otlp exporter.
-export const otelStorageLineOf = (settings: Values): ExporterLine => exporterLineOf({ otlp: settings }, 0);
-
-export function otelStorageIn(line: ExporterLine): Values {
-  const { otlp } = exporterIn({ ...line, kind: 'otlp' }, 'the OTel storage');
-  return isValues(otlp) ? otlp : {};
+  const [from] = ticked;
+  const own = isValues(telemetry['otlp']) ? telemetry['otlp'] : {};
+  const written =
+    resource.length === 0 ? {} : { resource: named(resource, 'labels of where the proxy runs', ({ value }) => value) };
+  if (from === undefined)
+    return Object.keys(written).length === 0 ? telemetry : { ...telemetry, otlp: { ...own, ...written } };
+  // The tick owns the connection: none of an earlier one stays.
+  const kept = Object.entries(own).filter(([name]) => !connection.has(name));
+  const given = Object.entries(from).filter(([name]) => connection.has(name));
+  return { ...telemetry, otlp: { ...Object.fromEntries([...kept, ...given]), ...written } };
 }
 
 type Content = Settings & { name: string; tags?: Tags };
 
-// placesOf gives each single setting with its place, in an order that stays the same.
-export function placesOf({
-  name,
-  tags = {},
-  listeners,
-  certs = {},
-  exporters,
-  telemetry = {},
-  records = {},
-  ledger = {},
-  specChecks = {},
-  otelStorages = [],
-  certificates = [],
-  telemetryOtelStorageId,
-}: Content): Map<string, string> {
-  const places = new Map([['name', name]]);
-  const add = (place: string, value: unknown): void => {
-    const inside: readonly [string, unknown][] = Array.isArray(value)
-      ? value.map((item: unknown, at) => [`${place}[${at + 1}]`, item])
+// itemNames names each item of a list by what it is, never by where it stands: an
+// exporter by the address it sends to, another item by its first setting. A name
+// that comes again gets an ordinal word, such as "console, second".
+function itemNames(items: readonly unknown[]): string[] {
+  const used = new Set<string>();
+  return items.map((item) => {
+    const name = itemName(item);
+    let label = name;
+    for (let count = 2; used.has(label); count++) label = `${name}, ${ordinals[count] ?? `number ${count.toString()}`}`;
+    used.add(label);
+    return label;
+  });
+}
+
+const ordinals: Record<number, string> = { 2: 'second', 3: 'third', 4: 'fourth', 5: 'fifth' };
+
+export function itemName(item: unknown): string {
+  if (typeof item === 'string') return item;
+  if (!isValues(item)) return JSON.stringify(item);
+  const otlp = item['otlp'];
+  if (isValues(otlp) && typeof otlp['endpoint'] === 'string') return addressOf(otlp['endpoint']);
+  return Object.keys(item)[0] ?? 'empty';
+}
+
+// addressOf is an endpoint without its scheme, as people say it: 127.0.0.1:4318.
+export function addressOf(endpoint: string): string {
+  return endpoint.replace(/^[a-z]+:\/\//, '').replace(/\/$/, '');
+}
+
+// A Setting is one single value of a config. names say where it is, as people read
+// it: from its section down, an item of a list by what it is and a shared part by its
+// name. The key of the map that holds it says it in what stays when those change: a
+// shared part by its id, and an item of a list as keysOf gives it, by its name unless
+// differencesOf pairs it with an older one.
+export interface Setting {
+  names: string[];
+  value: string;
+}
+
+// KeysOf gives the keys of the items of the list at a path of keys.
+type KeysOf = (path: readonly string[], items: readonly unknown[]) => string[];
+
+// placesOf gives each single setting by its key, in an order that stays the same.
+// lists, when given, gets the keys of the items of each list, by its path.
+export function placesOf(
+  content: Content,
+  keysOf: KeysOf = (_path, items) => itemNames(items),
+  lists?: Map<string, string[]>,
+): Map<string, Setting> {
+  const {
+    name,
+    tags = {},
+    listeners,
+    certs = {},
+    exporters,
+    telemetry = {},
+    records = {},
+    ledger = {},
+    specChecks = {},
+    certificates = [],
+  } = content;
+  const places = new Map<string, Setting>([[JSON.stringify(['name']), { names: ['name'], value: name }]]);
+  const add = (keys: string[], names: string[], value: unknown): void => {
+    // What the proxy reads on its machine is one setting, as the form shows it.
+    // A map whose keys people pick, such as tags, is never one: a tag may be named env.
+    const reference = freeNames.has(keys.at(-1) ?? '') ? undefined : referenceOf(value);
+    if (reference !== undefined) {
+      places.set(JSON.stringify(keys), {
+        names,
+        value: `${reference.from === 'env' ? 'variable' : 'file'} ${reference.where}`,
+      });
+      return;
+    }
+    const items = Array.isArray(value) ? keysOf(keys, value) : [];
+    if (Array.isArray(value)) lists?.set(JSON.stringify(keys), items);
+    const inside: readonly [string, string, unknown][] = Array.isArray(value)
+      ? itemNames(value).map((item, at) => [items[at] ?? item, item, value[at]])
       : Object.entries(isValues(value) ? value : {})
           .toSorted(([a], [b]) => (a < b ? -1 : 1))
-          .map(([each, item]) => [`${place}.${each}`, item]);
-    for (const [at, item] of inside) add(at, item);
-    if (inside.length === 0) places.set(place, typeof value === 'string' ? value : JSON.stringify(value));
+          .map(([each, item]) => [each, each, item]);
+    for (const [key, each, item] of inside) add([...keys, key], [...names, each], item);
+    if (inside.length === 0) places.set(JSON.stringify(keys), { names, value: written(value) });
   };
-  for (const [place, value] of Object.entries({
+  for (const [section, value] of Object.entries({
     tags,
     listeners,
     certs,
@@ -509,28 +496,37 @@ export function placesOf({
     records,
     ledger,
     specChecks,
-    // OTel storages and certificates are told by their names, as people know them.
-    otelStorages: Object.fromEntries(otelStorages.map((otelStorage) => [otelStorage.name, otelStorage.settings])),
-    certificates: Object.fromEntries(certificates.map((certificate) => [certificate.name, certificate.settings])),
-  })) {
-    if (Object.keys(value).length > 0) add(place, value);
-  }
-  if (telemetryOtelStorageId !== undefined) {
-    const to = otelStorages.find(({ id }) => id === telemetryOtelStorageId);
-    places.set('telemetry.otelStorage', to?.name ?? telemetryOtelStorageId);
-  }
+  }))
+    if (Object.keys(value).length > 0) add([section], [section], value);
+  // Certificates are told by their names, as people know them.
+  for (const part of certificates) add(['certificates', part.id], ['certificates', part.name], part.settings);
   return places;
 }
 
+// written is a single value as people read it: a part with no settings, such as the
+// kind of a listener, is on.
+const written = (value: unknown): string =>
+  typeof value === 'string'
+    ? value
+    : isValues(value)
+      ? 'on'
+      : Array.isArray(value) && value.length === 0
+        ? 'an empty list'
+        : JSON.stringify(value);
+
 export interface Difference {
-  place: string;
+  key: string;
+  names: string[];
   before: string | undefined;
   now: string | undefined;
 }
 
-// differencesOf compares two versions. Without an older one all is new.
+// differencesOf compares two versions. Without an older one all is new. A setting is
+// told by its names in the newer version, where it still is.
 export function differencesOf(before: Content | undefined, now: Content): Difference[] {
-  const [old, latest] = [before === undefined ? new Map<string, string>() : placesOf(before), placesOf(now)];
+  const lists = new Map<string, string[]>();
+  const old = before === undefined ? new Map<string, Setting>() : placesOf(before, undefined, lists);
+  const latest = placesOf(now, (path, items) => pairedKeys(itemNames(items), lists.get(JSON.stringify(path)) ?? []));
   const parts = [
     'name',
     'tags',
@@ -539,16 +535,36 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
     'certs',
     'records',
     'ledger',
-    'otelStorages',
     'exporters',
     'telemetry',
     'specChecks',
   ];
-  const partOf = (place: string): number => parts.indexOf(/^\w+/.exec(place)?.[0] ?? '');
+  // The first name of a setting is its section.
+  const sectionOf = (key: string): number => parts.indexOf((latest.get(key) ?? old.get(key))?.names[0] ?? '');
   return [...new Set([...latest.keys(), ...old.keys()])]
-    .toSorted((a, b) => partOf(a) - partOf(b))
-    .map((place) => ({ place, before: old.get(place), now: latest.get(place) }))
+    .toSorted((a, b) => sectionOf(a) - sectionOf(b))
+    .map((key) => {
+      const [was, is] = [old.get(key), latest.get(key)];
+      return { key, names: is?.names ?? was?.names ?? [], before: was?.value, now: is?.value };
+    })
     .filter((each) => each.before !== each.now);
+}
+
+// pairedKeys are the keys of the items of a list, named so now, next to the older keys
+// of the same list. An item keeps its name when the older list has it, so a removed or
+// moved one is told right. One whose name is new takes the older key at its place, when
+// that one is gone and the counts agree, so a new address is a change of one item and not a removed one and
+// another added.
+function pairedKeys(names: readonly string[], older: readonly string[]): string[] {
+  // Only when as many older names went as new ones came is the pairing sure: a removal
+  // beside a new address would otherwise blame the wrong item.
+  const gone = older.filter((name) => !names.includes(name)).length;
+  const fresh = names.filter((name) => !older.includes(name)).length;
+  if (gone !== fresh) return [...names];
+  return names.map((name, at) => {
+    const was = older[at];
+    return older.includes(name) || was === undefined || names.includes(was) ? name : was;
+  });
 }
 
 // configFor is the proxy config that the control plane picks for a proxy: of those whose

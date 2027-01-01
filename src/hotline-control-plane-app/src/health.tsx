@@ -231,7 +231,7 @@ export function Health({ organization, proxy }: { organization: string; proxy: P
       {running !== undefined && !sendsHealth(running) && (
         <Note kind="failed">
           {`Its proxy config, ${running.name} version ${running.version}, sends none of the proxy's own health numbers. `}
-          Change the config and tick “Also send the proxy&apos;s own health numbers here” at the OTel storage of the
+          Change the config and tick “Also send the proxy&apos;s own health numbers here” at the collector of the
           observability source.
         </Note>
       )}

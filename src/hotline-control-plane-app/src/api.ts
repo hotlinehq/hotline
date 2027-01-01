@@ -8,9 +8,7 @@ import type {
   Capability,
   Certificate,
   ChangedProxyConfig,
-  OtelStorage,
   NewCertificate,
-  NewOtelStorage,
   ProxyConfigRollout,
   CreatedApiKey,
   CreatedProxyToken,
@@ -251,12 +249,21 @@ const integrationPath = (id: string): string => `/api/v1/integrations/${encodeUR
 // none.
 export function listIntegrations(
   organization: string,
-  { search, apiId, limit }: { search: string; apiId: string; limit: number },
+  { search, apiId, limit, after = '' }: { search: string; apiId: string; limit: number; after?: string },
 ): Promise<IntegrationPage> {
   const query = new URLSearchParams({ limit: String(limit) });
   if (search !== '') query.set('search', search);
   if (apiId !== '') query.set('apiId', apiId);
+  if (after !== '') query.set('after', after);
   return inside(organization).get(`/api/v1/integrations?${query.toString()}`, read.integrationPage);
+}
+
+// allIntegrations are all integrations of an organization, page by page.
+export async function allIntegrations(organization: string, after = ''): Promise<Integration[]> {
+  const page = await listIntegrations(organization, { search: '', apiId: '', limit: 1000, after });
+  return page.next === undefined
+    ? page.integrations
+    : [...page.integrations, ...(await allIntegrations(organization, page.next))];
 }
 
 export const getIntegration = (organization: string, id: string): Promise<Integration> =>
@@ -337,27 +344,14 @@ export const deleteProxyConfig = (organization: string, id: string): Promise<voi
 export const getProxyConfigRollout = (organization: string, id: string): Promise<ProxyConfigRollout> =>
   inside(organization).get(`${proxyConfigPath(id)}/rollout`, read.proxyConfigRollout);
 
-// OTel storages and certificates are shared by proxy configs, by their ids.
-const otelStoragePath = (id: string): string => `/api/v1/otel-storages/${encodeURIComponent(id)}`;
+// Certificates are shared by proxy configs, by their ids.
 const certificatePath = (id: string): string => `/api/v1/certificates/${encodeURIComponent(id)}`;
-
-export const listOtelStorages = (organization: string): Promise<OtelStorage[]> =>
-  inside(organization).get('/api/v1/otel-storages', read.otelStorages);
-
-export const createOtelStorage = (organization: string, otelStorage: NewOtelStorage): Promise<OtelStorage> =>
-  inside(organization).ask('/api/v1/otel-storages', otelStorage, read.otelStorage);
-
-export const changeOtelStorage = (
-  organization: string,
-  id: string,
-  otelStorage: NewOtelStorage & { version: number },
-): Promise<OtelStorage> => inside(organization).ask(otelStoragePath(id), otelStorage, read.otelStorage, 'PUT');
-
-export const deleteOtelStorage = (organization: string, id: string): Promise<void> =>
-  inside(organization).act('DELETE', otelStoragePath(id));
 
 export const listCertificates = (organization: string): Promise<Certificate[]> =>
   inside(organization).get('/api/v1/certificates', read.certificates);
+
+export const getCertificate = (organization: string, id: string): Promise<Certificate> =>
+  inside(organization).get(certificatePath(id), read.certificate);
 
 export const createCertificate = (organization: string, certificate: NewCertificate): Promise<Certificate> =>
   inside(organization).ask('/api/v1/certificates', certificate, read.certificate);
