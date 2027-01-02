@@ -160,7 +160,7 @@ Feature: The proxy's own telemetry
     And a proxy certificate for the name hotline-proxy from the test certificate authority
     And the certs are:
       """
-      shop: { cert: ./ca/cert.pem, key: ./ca/key.pem }
+      shop: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }
       """
     And the listeners are:
       """

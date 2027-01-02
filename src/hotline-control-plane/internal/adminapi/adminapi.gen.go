@@ -17,9 +17,6 @@ const (
 	ApisDelete         Capability = "apis:delete"
 	ApisRead           Capability = "apis:read"
 	ApisWrite          Capability = "apis:write"
-	CertificatesDelete Capability = "certificates:delete"
-	CertificatesRead   Capability = "certificates:read"
-	CertificatesWrite  Capability = "certificates:write"
 	IntegrationsDelete Capability = "integrations:delete"
 	IntegrationsRead   Capability = "integrations:read"
 	IntegrationsWrite  Capability = "integrations:write"
@@ -28,6 +25,9 @@ const (
 	ProxyConfigsDelete Capability = "proxy-configs:delete"
 	ProxyConfigsRead   Capability = "proxy-configs:read"
 	ProxyConfigsWrite  Capability = "proxy-configs:write"
+	SecretStoresDelete Capability = "secret-stores:delete"
+	SecretStoresRead   Capability = "secret-stores:read"
+	SecretStoresWrite  Capability = "secret-stores:write"
 	SpecsRead          Capability = "specs:read"
 	SpecsWrite         Capability = "specs:write"
 )
@@ -142,46 +142,26 @@ type APIList struct {
 // Capability One thing that a program with an API key may do.
 type Capability string
 
-// Certificate defines model for Certificate.
-type Certificate struct {
-	ChangedAt time.Time           `json:"changedAt"`
-	ID        uuid.UUID           `json:"id"`
-	Name      string              `json:"name"`
-	Settings  CertificateSettings `json:"settings"`
-	Version   int                 `json:"version"`
-}
-
-// CertificateList defines model for CertificateList.
-type CertificateList struct {
-	Certificates []Certificate `json:"certificates"`
-}
-
-// CertificateSettings The paths of the certificate's file and its key's file on each proxy's machine.
-type CertificateSettings struct {
-	Cert string `json:"cert"`
-	Key  string `json:"key"`
-}
-
-// ChangedCertificate defines model for ChangedCertificate.
-type ChangedCertificate struct {
-	Name     string              `json:"name"`
-	Settings CertificateSettings `json:"settings"`
-	Version  int                 `json:"version"`
-}
-
 // ChangedProxyConfig defines model for ChangedProxyConfig.
 type ChangedProxyConfig struct {
-	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
 	Certs          *ProxyCerts      `json:"certs,omitzero"`
 	Exporters      []ProxyExporter  `json:"exporters"`
 	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
 	Listeners      ProxyListeners   `json:"listeners"`
 	Name           string           `json:"name"`
 	Records        *ProxyRecords    `json:"records,omitzero"`
+	SecretStoreIds *[]uuid.UUID     `json:"secretStoreIds,omitzero"`
 	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
 	Tags           *Tags            `json:"tags,omitzero"`
 	Telemetry      ProxyTelemetry   `json:"telemetry"`
 	Version        int              `json:"version"`
+}
+
+// ChangedSecretStore defines model for ChangedSecretStore.
+type ChangedSecretStore struct {
+	Name     string              `json:"name"`
+	Settings SecretStoreSettings `json:"settings"`
+	Version  int                 `json:"version"`
 }
 
 // CreatedAPIKey defines model for CreatedApiKey.
@@ -357,12 +337,6 @@ type NewAPIKey struct {
 	Name         string       `json:"name"`
 }
 
-// NewCertificate defines model for NewCertificate.
-type NewCertificate struct {
-	Name     string              `json:"name"`
-	Settings CertificateSettings `json:"settings"`
-}
-
 // NewIntegration defines model for NewIntegration.
 type NewIntegration struct {
 	APIIds []uuid.UUID `json:"apiIds"`
@@ -413,13 +387,13 @@ type NewPassword struct {
 
 // NewProxyConfig defines model for NewProxyConfig.
 type NewProxyConfig struct {
-	CertificateIds *[]uuid.UUID     `json:"certificateIds,omitzero"`
 	Certs          *ProxyCerts      `json:"certs,omitzero"`
 	Exporters      []ProxyExporter  `json:"exporters"`
 	Ledger         *ProxyLedger     `json:"ledger,omitzero"`
 	Listeners      ProxyListeners   `json:"listeners"`
 	Name           string           `json:"name"`
 	Records        *ProxyRecords    `json:"records,omitzero"`
+	SecretStoreIds *[]uuid.UUID     `json:"secretStoreIds,omitzero"`
 	SpecChecks     *ProxySpecChecks `json:"specChecks,omitzero"`
 	Tags           *Tags            `json:"tags,omitzero"`
 	Telemetry      ProxyTelemetry   `json:"telemetry"`
@@ -429,6 +403,12 @@ type NewProxyConfig struct {
 type NewProxyToken struct {
 	Name string `json:"name"`
 	Tags *Tags  `json:"tags,omitzero"`
+}
+
+// NewSecretStore defines model for NewSecretStore.
+type NewSecretStore struct {
+	Name     string              `json:"name"`
+	Settings SecretStoreSettings `json:"settings"`
 }
 
 // NewSpec defines model for NewSpec.
@@ -510,12 +490,11 @@ type Proxy struct {
 	Version            string     `json:"version"`
 }
 
-// ProxyCerts The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates.
+// ProxyCerts The certificates of proxies, as `certs` in a proxy's config file. Each says where a proxy reads its `cert` and `key`, or which secret store issues it with `issued`, and what takes over while that store is down with `fallback`. None holds a certificate or a key itself.
 type ProxyCerts map[string]any
 
 // ProxyConfig One version of a proxy config.
 type ProxyConfig struct {
-	Certificates *[]Certificate   `json:"certificates,omitzero"`
 	Certs        *ProxyCerts      `json:"certs,omitzero"`
 	Exporters    []ProxyExporter  `json:"exporters"`
 	ID           uuid.UUID        `json:"id"`
@@ -524,6 +503,7 @@ type ProxyConfig struct {
 	Name         string           `json:"name"`
 	Records      *ProxyRecords    `json:"records,omitzero"`
 	SavedAt      time.Time        `json:"savedAt"`
+	SecretStores *[]SecretStore   `json:"secretStores,omitzero"`
 	SpecChecks   *ProxySpecChecks `json:"specChecks,omitzero"`
 	Tags         Tags             `json:"tags"`
 	Telemetry    *ProxyTelemetry  `json:"telemetry,omitzero"`
@@ -656,6 +636,23 @@ type RolloutProgram struct {
 	Version string `json:"version"`
 }
 
+// SecretStore defines model for SecretStore.
+type SecretStore struct {
+	ChangedAt time.Time           `json:"changedAt"`
+	ID        uuid.UUID           `json:"id"`
+	Name      string              `json:"name"`
+	Settings  SecretStoreSettings `json:"settings"`
+	Version   int                 `json:"version"`
+}
+
+// SecretStoreList defines model for SecretStoreList.
+type SecretStoreList struct {
+	SecretStores []SecretStore `json:"secretStores"`
+}
+
+// SecretStoreSettings An entry of `secretStores` in a proxy's config file, checked as a proxy checks it. For an OpenBao it is `openbao`, with its `address`, an optional `namespace` and `caCert` (the path of a file on each proxy's machine), and one way to log in under `login`: `token`, `kubernetes`, `appRole`, `jwt` or `certificate`.
+type SecretStoreSettings map[string]any
+
 // SpecDifference defines model for SpecDifference.
 type SpecDifference struct {
 	After     *string            `json:"after,omitzero"`
@@ -769,16 +766,6 @@ type Operations interface {
 	GetAPI(ctx context.Context, request GetAPIRequest) (API, error)
 	// ChangeAPI answers PUT /api/v1/apis/{apiId}: Change an api
 	ChangeAPI(ctx context.Context, request ChangeAPIRequest) (API, error)
-	// ListCertificates answers GET /api/v1/certificates: List the certificates
-	ListCertificates(ctx context.Context, request ListCertificatesRequest) (CertificateList, error)
-	// CreateCertificate answers POST /api/v1/certificates: Add a certificate
-	CreateCertificate(ctx context.Context, request CreateCertificateRequest) (Certificate, error)
-	// DeleteCertificate answers DELETE /api/v1/certificates/{certificateId}: Delete a certificate
-	DeleteCertificate(ctx context.Context, request DeleteCertificateRequest) error
-	// GetCertificate answers GET /api/v1/certificates/{certificateId}: See a certificate
-	GetCertificate(ctx context.Context, request GetCertificateRequest) (Certificate, error)
-	// ChangeCertificate answers PUT /api/v1/certificates/{certificateId}: Change a certificate
-	ChangeCertificate(ctx context.Context, request ChangeCertificateRequest) (Certificate, error)
 	// StartGoogleLogin answers POST /api/v1/google-login: Start a login with Google
 	StartGoogleLogin(ctx context.Context, request StartGoogleLoginRequest) (StartedLogin, error)
 	// LogInWithGoogle answers POST /api/v1/google-session: Log in with Google
@@ -873,6 +860,16 @@ type Operations interface {
 	RunQuery(ctx context.Context, request RunQueryRequest) (QueryAnswer, error)
 	// CreateRecoveryCodes answers POST /api/v1/recovery-codes: Make new recovery codes
 	CreateRecoveryCodes(ctx context.Context, request CreateRecoveryCodesRequest) (RecoveryCodes, error)
+	// ListSecretStores answers GET /api/v1/secret-stores: List the secret stores
+	ListSecretStores(ctx context.Context, request ListSecretStoresRequest) (SecretStoreList, error)
+	// CreateSecretStore answers POST /api/v1/secret-stores: Add a secret store
+	CreateSecretStore(ctx context.Context, request CreateSecretStoreRequest) (SecretStore, error)
+	// DeleteSecretStore answers DELETE /api/v1/secret-stores/{secretStoreId}: Delete a secret store
+	DeleteSecretStore(ctx context.Context, request DeleteSecretStoreRequest) error
+	// GetSecretStore answers GET /api/v1/secret-stores/{secretStoreId}: See a secret store
+	GetSecretStore(ctx context.Context, request GetSecretStoreRequest) (SecretStore, error)
+	// ChangeSecretStore answers PUT /api/v1/secret-stores/{secretStoreId}: Change a secret store
+	ChangeSecretStore(ctx context.Context, request ChangeSecretStoreRequest) (SecretStore, error)
 	// LogOut answers DELETE /api/v1/session: Log out of this browser
 	LogOut(ctx context.Context, request LogOutRequest) (*http.Cookie, error)
 	// LogIn answers POST /api/v1/session: Log in
@@ -954,31 +951,6 @@ type GetAPIRequest struct {
 type ChangeAPIRequest struct {
 	APIID uuid.UUID
 	Body  NewAPI
-}
-
-// ListCertificatesRequest is what a call of GET /api/v1/certificates holds.
-type ListCertificatesRequest struct {
-}
-
-// CreateCertificateRequest is what a call of POST /api/v1/certificates holds.
-type CreateCertificateRequest struct {
-	Body NewCertificate
-}
-
-// DeleteCertificateRequest is what a call of DELETE /api/v1/certificates/{certificateId} holds.
-type DeleteCertificateRequest struct {
-	CertificateID uuid.UUID
-}
-
-// GetCertificateRequest is what a call of GET /api/v1/certificates/{certificateId} holds.
-type GetCertificateRequest struct {
-	CertificateID uuid.UUID
-}
-
-// ChangeCertificateRequest is what a call of PUT /api/v1/certificates/{certificateId} holds.
-type ChangeCertificateRequest struct {
-	CertificateID uuid.UUID
-	Body          ChangedCertificate
 }
 
 // StartGoogleLoginRequest is what a call of POST /api/v1/google-login holds.
@@ -1215,6 +1187,31 @@ type RunQueryRequest struct {
 type CreateRecoveryCodesRequest struct {
 }
 
+// ListSecretStoresRequest is what a call of GET /api/v1/secret-stores holds.
+type ListSecretStoresRequest struct {
+}
+
+// CreateSecretStoreRequest is what a call of POST /api/v1/secret-stores holds.
+type CreateSecretStoreRequest struct {
+	Body NewSecretStore
+}
+
+// DeleteSecretStoreRequest is what a call of DELETE /api/v1/secret-stores/{secretStoreId} holds.
+type DeleteSecretStoreRequest struct {
+	SecretStoreID uuid.UUID
+}
+
+// GetSecretStoreRequest is what a call of GET /api/v1/secret-stores/{secretStoreId} holds.
+type GetSecretStoreRequest struct {
+	SecretStoreID uuid.UUID
+}
+
+// ChangeSecretStoreRequest is what a call of PUT /api/v1/secret-stores/{secretStoreId} holds.
+type ChangeSecretStoreRequest struct {
+	SecretStoreID uuid.UUID
+	Body          ChangedSecretStore
+}
+
 // LogOutRequest is what a call of DELETE /api/v1/session holds.
 type LogOutRequest struct {
 }
@@ -1296,11 +1293,6 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSessionOrKey(api.APIKey, "apis:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/apis/{apiId}", readDeleteAPI, api.DeleteAPI)),
 		operation.WithSessionOrKey(api.APIKey, "apis:read", api.Member, "viewer", operation.Reply("GET /api/v1/apis/{apiId}", 200, readGetAPI, api.GetAPI)),
 		operation.WithSessionOrKey(api.APIKey, "apis:write", api.Member, "admin", operation.Reply("PUT /api/v1/apis/{apiId}", 200, readChangeAPI, api.ChangeAPI)),
-		operation.WithSessionOrKey(api.APIKey, "certificates:read", api.Member, "viewer", operation.Reply("GET /api/v1/certificates", 200, readListCertificates, api.ListCertificates)),
-		operation.WithSessionOrKey(api.APIKey, "certificates:write", api.Member, "admin", operation.Reply("POST /api/v1/certificates", 201, readCreateCertificate, api.CreateCertificate)),
-		operation.WithSessionOrKey(api.APIKey, "certificates:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/certificates/{certificateId}", readDeleteCertificate, api.DeleteCertificate)),
-		operation.WithSessionOrKey(api.APIKey, "certificates:read", api.Member, "viewer", operation.Reply("GET /api/v1/certificates/{certificateId}", 200, readGetCertificate, api.GetCertificate)),
-		operation.WithSessionOrKey(api.APIKey, "certificates:write", api.Member, "admin", operation.Reply("PUT /api/v1/certificates/{certificateId}", 200, readChangeCertificate, api.ChangeCertificate)),
 		operation.Reply("POST /api/v1/google-login", 200, readStartGoogleLogin, api.StartGoogleLogin),
 		operation.Cookie("POST /api/v1/google-session", readLogInWithGoogle, api.LogInWithGoogle),
 		operation.WithSessionOrKey(api.APIKey, "integrations:read", api.Member, "viewer", operation.Reply("GET /api/v1/integrations", 200, readListIntegrations, api.ListIntegrations)),
@@ -1348,6 +1340,11 @@ func Routes(api Operations) []operation.Route {
 		operation.WithSession(api.Member, "admin", operation.NoContent("DELETE /api/v1/proxy-tokens/{proxyTokenId}", readDeleteProxyToken, api.DeleteProxyToken)),
 		operation.WithSessionOrKey(api.APIKey, "metrics:read", api.Member, "viewer", operation.Reply("POST /api/v1/queries", 200, readRunQuery, api.RunQuery)),
 		operation.WithSession(api.Member, "admin", operation.Reply("POST /api/v1/recovery-codes", 201, readCreateRecoveryCodes, api.CreateRecoveryCodes)),
+		operation.WithSessionOrKey(api.APIKey, "secret-stores:read", api.Member, "viewer", operation.Reply("GET /api/v1/secret-stores", 200, readListSecretStores, api.ListSecretStores)),
+		operation.WithSessionOrKey(api.APIKey, "secret-stores:write", api.Member, "admin", operation.Reply("POST /api/v1/secret-stores", 201, readCreateSecretStore, api.CreateSecretStore)),
+		operation.WithSessionOrKey(api.APIKey, "secret-stores:delete", api.Member, "admin", operation.NoContent("DELETE /api/v1/secret-stores/{secretStoreId}", readDeleteSecretStore, api.DeleteSecretStore)),
+		operation.WithSessionOrKey(api.APIKey, "secret-stores:read", api.Member, "viewer", operation.Reply("GET /api/v1/secret-stores/{secretStoreId}", 200, readGetSecretStore, api.GetSecretStore)),
+		operation.WithSessionOrKey(api.APIKey, "secret-stores:write", api.Member, "admin", operation.Reply("PUT /api/v1/secret-stores/{secretStoreId}", 200, readChangeSecretStore, api.ChangeSecretStore)),
 		operation.WithSession(api.Session, "", operation.Cookie("DELETE /api/v1/session", readLogOut, api.LogOut)),
 		operation.Cookie("POST /api/v1/session", readLogIn, api.LogIn),
 		operation.WithFileTurn(api.FileTurn, operation.File("GET /api/v1/spec-downloads/{downloadToken}", 200, readDownloadSpecFile, api.DownloadSpecFile)),
@@ -1371,7 +1368,7 @@ var readListAPIKeys = operation.Request[ListAPIKeysRequest]()
 // readCreateAPIKey reads and checks a call of POST /api/v1/api-keys.
 var readCreateAPIKey = operation.Request[CreateAPIKeyRequest](
 	operation.Body(operation.Object(
-		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "certificates:read", "certificates:write", "certificates:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
+		operation.Required("capabilities", operation.List(operation.Enum[Capability]("integrations:read", "integrations:write", "integrations:delete", "apis:read", "apis:write", "apis:delete", "specs:read", "specs:write", "proxies:read", "proxy-configs:read", "proxy-configs:write", "proxy-configs:delete", "secret-stores:read", "secret-stores:write", "secret-stores:delete", "metrics:read"), operation.MinItems(1), operation.MaxItems(100)),
 			func(v *NewAPIKey, x []Capability) { v.Capabilities = x }),
 		operation.Optional("endsAt", operation.DateTime(),
 			func(v *NewAPIKey, x *time.Time) { v.EndsAt = x }),
@@ -1428,57 +1425,6 @@ var readChangeAPI = operation.Request[ChangeAPIRequest](
 			func(v *NewAPI, x uuid.UUID) { v.SpecVersionID = x }),
 	),
 		func(v *ChangeAPIRequest, x NewAPI) { v.Body = x }),
-)
-
-// readListCertificates reads and checks a call of GET /api/v1/certificates.
-var readListCertificates = operation.Request[ListCertificatesRequest]()
-
-// readCreateCertificate reads and checks a call of POST /api/v1/certificates.
-var readCreateCertificate = operation.Request[CreateCertificateRequest](
-	operation.Body(operation.Object(
-		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
-			func(v *NewCertificate, x string) { v.Name = x }),
-		operation.Required("settings", operation.Object(
-			operation.Required("cert", operation.Text(operation.MinLength(1)),
-				func(v *CertificateSettings, x string) { v.Cert = x }),
-			operation.Required("key", operation.Text(operation.MinLength(1)),
-				func(v *CertificateSettings, x string) { v.Key = x }),
-		),
-			func(v *NewCertificate, x CertificateSettings) { v.Settings = x }),
-	),
-		func(v *CreateCertificateRequest, x NewCertificate) { v.Body = x }),
-)
-
-// readDeleteCertificate reads and checks a call of DELETE /api/v1/certificates/{certificateId}.
-var readDeleteCertificate = operation.Request[DeleteCertificateRequest](
-	operation.RequiredPath("certificateId", operation.UUID(),
-		func(v *DeleteCertificateRequest, x uuid.UUID) { v.CertificateID = x }),
-)
-
-// readGetCertificate reads and checks a call of GET /api/v1/certificates/{certificateId}.
-var readGetCertificate = operation.Request[GetCertificateRequest](
-	operation.RequiredPath("certificateId", operation.UUID(),
-		func(v *GetCertificateRequest, x uuid.UUID) { v.CertificateID = x }),
-)
-
-// readChangeCertificate reads and checks a call of PUT /api/v1/certificates/{certificateId}.
-var readChangeCertificate = operation.Request[ChangeCertificateRequest](
-	operation.RequiredPath("certificateId", operation.UUID(),
-		func(v *ChangeCertificateRequest, x uuid.UUID) { v.CertificateID = x }),
-	operation.Body(operation.Object(
-		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
-			func(v *ChangedCertificate, x string) { v.Name = x }),
-		operation.Required("settings", operation.Object(
-			operation.Required("cert", operation.Text(operation.MinLength(1)),
-				func(v *CertificateSettings, x string) { v.Cert = x }),
-			operation.Required("key", operation.Text(operation.MinLength(1)),
-				func(v *CertificateSettings, x string) { v.Key = x }),
-		),
-			func(v *ChangedCertificate, x CertificateSettings) { v.Settings = x }),
-		operation.Required("version", operation.Integer(operation.Min(1)),
-			func(v *ChangedCertificate, x int) { v.Version = x }),
-	),
-		func(v *ChangeCertificateRequest, x ChangedCertificate) { v.Body = x }),
 )
 
 // readStartGoogleLogin reads and checks a call of POST /api/v1/google-login.
@@ -1800,8 +1746,6 @@ var readListProxyConfigs = operation.Request[ListProxyConfigsRequest]()
 // readCreateProxyConfig reads and checks a call of POST /api/v1/proxy-configs.
 var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 	operation.Body(operation.Object(
-		operation.Optional("certificateIds", operation.List(operation.UUID(), operation.MaxItems(100)),
-			func(v *NewProxyConfig, x *[]uuid.UUID) { v.CertificateIds = x }),
 		operation.Optional("certs", operation.AnyObject[ProxyCerts](),
 			func(v *NewProxyConfig, x *ProxyCerts) { v.Certs = x }),
 		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
@@ -1814,6 +1758,8 @@ var readCreateProxyConfig = operation.Request[CreateProxyConfigRequest](
 			func(v *NewProxyConfig, x string) { v.Name = x }),
 		operation.Optional("records", operation.AnyObject[ProxyRecords](),
 			func(v *NewProxyConfig, x *ProxyRecords) { v.Records = x }),
+		operation.Optional("secretStoreIds", operation.List(operation.UUID(), operation.MaxItems(100)),
+			func(v *NewProxyConfig, x *[]uuid.UUID) { v.SecretStoreIds = x }),
 		operation.Optional("specChecks", operation.AnyObject[ProxySpecChecks](),
 			func(v *NewProxyConfig, x *ProxySpecChecks) { v.SpecChecks = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
@@ -1841,8 +1787,6 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 	operation.RequiredPath("proxyConfigId", operation.UUID(),
 		func(v *ChangeProxyConfigRequest, x uuid.UUID) { v.ProxyConfigID = x }),
 	operation.Body(operation.Object(
-		operation.Optional("certificateIds", operation.List(operation.UUID(), operation.MaxItems(100)),
-			func(v *ChangedProxyConfig, x *[]uuid.UUID) { v.CertificateIds = x }),
 		operation.Optional("certs", operation.AnyObject[ProxyCerts](),
 			func(v *ChangedProxyConfig, x *ProxyCerts) { v.Certs = x }),
 		operation.Required("exporters", operation.List(operation.AnyObject[ProxyExporter](), operation.MaxItems(100)),
@@ -1855,6 +1799,8 @@ var readChangeProxyConfig = operation.Request[ChangeProxyConfigRequest](
 			func(v *ChangedProxyConfig, x string) { v.Name = x }),
 		operation.Optional("records", operation.AnyObject[ProxyRecords](),
 			func(v *ChangedProxyConfig, x *ProxyRecords) { v.Records = x }),
+		operation.Optional("secretStoreIds", operation.List(operation.UUID(), operation.MaxItems(100)),
+			func(v *ChangedProxyConfig, x *[]uuid.UUID) { v.SecretStoreIds = x }),
 		operation.Optional("specChecks", operation.AnyObject[ProxySpecChecks](),
 			func(v *ChangedProxyConfig, x *ProxySpecChecks) { v.SpecChecks = x }),
 		operation.Optional("tags", operation.TextMap[Tags](operation.Text(operation.MaxLength(200)), operation.MaxProperties(20)),
@@ -1918,6 +1864,47 @@ var readRunQuery = operation.Request[RunQueryRequest](
 
 // readCreateRecoveryCodes reads and checks a call of POST /api/v1/recovery-codes.
 var readCreateRecoveryCodes = operation.Request[CreateRecoveryCodesRequest]()
+
+// readListSecretStores reads and checks a call of GET /api/v1/secret-stores.
+var readListSecretStores = operation.Request[ListSecretStoresRequest]()
+
+// readCreateSecretStore reads and checks a call of POST /api/v1/secret-stores.
+var readCreateSecretStore = operation.Request[CreateSecretStoreRequest](
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *NewSecretStore, x string) { v.Name = x }),
+		operation.Required("settings", operation.AnyObject[SecretStoreSettings](),
+			func(v *NewSecretStore, x SecretStoreSettings) { v.Settings = x }),
+	),
+		func(v *CreateSecretStoreRequest, x NewSecretStore) { v.Body = x }),
+)
+
+// readDeleteSecretStore reads and checks a call of DELETE /api/v1/secret-stores/{secretStoreId}.
+var readDeleteSecretStore = operation.Request[DeleteSecretStoreRequest](
+	operation.RequiredPath("secretStoreId", operation.UUID(),
+		func(v *DeleteSecretStoreRequest, x uuid.UUID) { v.SecretStoreID = x }),
+)
+
+// readGetSecretStore reads and checks a call of GET /api/v1/secret-stores/{secretStoreId}.
+var readGetSecretStore = operation.Request[GetSecretStoreRequest](
+	operation.RequiredPath("secretStoreId", operation.UUID(),
+		func(v *GetSecretStoreRequest, x uuid.UUID) { v.SecretStoreID = x }),
+)
+
+// readChangeSecretStore reads and checks a call of PUT /api/v1/secret-stores/{secretStoreId}.
+var readChangeSecretStore = operation.Request[ChangeSecretStoreRequest](
+	operation.RequiredPath("secretStoreId", operation.UUID(),
+		func(v *ChangeSecretStoreRequest, x uuid.UUID) { v.SecretStoreID = x }),
+	operation.Body(operation.Object(
+		operation.Required("name", operation.Text(operation.MinLength(1), operation.MaxLength(100)),
+			func(v *ChangedSecretStore, x string) { v.Name = x }),
+		operation.Required("settings", operation.AnyObject[SecretStoreSettings](),
+			func(v *ChangedSecretStore, x SecretStoreSettings) { v.Settings = x }),
+		operation.Required("version", operation.Integer(operation.Min(1)),
+			func(v *ChangedSecretStore, x int) { v.Version = x }),
+	),
+		func(v *ChangeSecretStoreRequest, x ChangedSecretStore) { v.Body = x }),
+)
 
 // readLogOut reads and checks a call of DELETE /api/v1/session.
 var readLogOut = operation.Request[LogOutRequest]()

@@ -400,9 +400,9 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		return nil
 	})
 	sc.Step(`^the connect part has a cert file but no key file$`, func() error {
-		sut.proxy.problem = "cert customer needs both cert and key"
+		sut.proxy.problem = "cert customer: key is read from { file: path }"
 		sut.listenConnect = "  connect: { cert: customer }\n"
-		sut.certs.replaceEntries("  customer: { cert: ./ca/cert.pem }\n")
+		sut.certs.replaceEntries("  customer: { cert: { file: ./ca/cert.pem } }\n")
 		return nil
 	})
 	sc.Step(`^the connect part names the cert "([^"]*)", which is not in certs$`, func(name string) error {
@@ -412,7 +412,7 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		return nil
 	})
 	sc.Step(`^a certificate authority is written with no files$`, func() error {
-		sut.proxy.problem = "cert customer needs both cert and key"
+		sut.proxy.problem = "cert customer: key is read from { file: path }"
 		sut.useInterceptionAuthority(newAuthority())
 		sut.certs.replaceEntries("  customer:\n")
 		return nil
@@ -428,7 +428,7 @@ func connectSteps(sc *godog.ScenarioContext, sut *connectSUT) {
 		leaf := sut.vendors.authority.leaf("not-a-certificate-authority", time.Now().Add(24*time.Hour), false)
 		sut.proxy.writeFile("ca/other-cert.pem", certPEM(leaf))
 		sut.proxy.writeFile("ca/other-key.pem", keyPEM(leaf))
-		sut.certs.add("  unused: { cert: ./ca/other-cert.pem, key: ./ca/other-key.pem }\n")
+		sut.certs.add("  unused: { cert: { file: ./ca/other-cert.pem }, key: { file: ./ca/other-key.pem } }\n")
 		return nil
 	})
 	sc.Step(`^the proxy logs a warning that the interception certificate authority is valid for more than a year$`, func() error {
@@ -471,7 +471,7 @@ func (sut *certsSUT) useAuthority(i *authority) {
 	sut.interception = i
 	sut.proxy.writeFile("ca/cert.pem", authorityCertPEM(i))
 	sut.proxy.writeFile("ca/key.pem", authorityKeyPEM(i))
-	sut.certEntries = "certs:\n  customer: { cert: ./ca/cert.pem, key: ./ca/key.pem }\n"
+	sut.certEntries = "certs:\n  customer: { cert: { file: ./ca/cert.pem }, key: { file: ./ca/key.pem } }\n"
 }
 
 // callThroughProxy makes the app's call the way an app with HTTPS_PROXY

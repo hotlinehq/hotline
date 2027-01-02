@@ -132,7 +132,10 @@ func protocolSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 		client := sut.vendors.authority.leaf("hotline-proxy", time.Now().Add(24*time.Hour), false)
 		cert := sut.proxy.writeFile("otlp/client.crt", certPEM(client))
 		key := sut.proxy.writeFile("otlp/client.key", keyPEM(client))
-		sut.exporterExtra = []string{"      tls:\n        cert: " + cert + "\n        key: " + key + "\n"}
+		sut.exporterExtra = []string{"      tls:\n        cert: client\n"}
+		sut.proxy.addConfig(configCerts, func() string {
+			return "  client: { cert: { file: " + cert + " }, key: { file: " + key + " } }\n"
+		})
 		return nil
 	})
 	sc.Step(`^the receiver saw the proxy's client certificate$`, func() error {

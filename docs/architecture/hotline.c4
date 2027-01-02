@@ -39,6 +39,7 @@ model {
   runner = system 'Kubernetes or other runner' 'Starts the proxy and asks if it is healthy'
   otlpBackend = system 'OTLP backend' 'OpenTelemetry Collector, Grafana Cloud or similar'
   controlPlane = system 'Control plane' 'An OpAMP server that hands each proxy its config, picked by the proxy\'s tags'
+  secretStore = system 'Secret store' 'OpenBao: keeps secrets and issues certificates; the key of its authority stays there'
   terminal = system 'Terminal' 'Standard output of the proxy'
   vendors = external 'Vendor APIs' 'Stripe, Slack webhooks, Anthropic, Kraken WebSocket, AWS: anything over HTTP or WebSocket'
 
@@ -70,7 +71,11 @@ model {
       }
       vault = component 'Vault' {
         technology 'internal/vault'
-        description 'Makes hourly signing keys in memory (ML-DSA-87 by default, or Ed25519 or a lower ML-DSA level by choice), each with a certificate: self-signed, or signed by the authority ledger.signing.cert names'
+        description 'Makes hourly signing keys in memory (ML-DSA-87 by default, or Ed25519 or a lower ML-DSA level by choice), each with a certificate: self-signed, or signed by the authority ledger.signing.cert names, here or in a secret store'
+      }
+      openbao = component 'OpenBao adapter' {
+        technology 'internal/openbao'
+        description 'Logs in to each secret store, reads secrets, has certificates issued, and looks for changes once a minute'
       }
       exporters = component 'Exporters' {
         technology 'internal/export'
@@ -99,6 +104,9 @@ model {
       recorder -> exporters 'record, trace'
       vault -> ledger 'signer, made under ledger.signing'
       ledger -> exporters 'batch and signer'
+      configLoader -> openbao 'asks for secrets and certificates'
+      ingress -> openbao 'asks for a certificate for a site'
+      vault -> openbao 'asks for a certificate for the hourly key'
       configLoader -> ingress 'listeners, integrations'
       configLoader -> checker 'specs, overlays'
       configLoader -> admin 'ready or not'
@@ -122,6 +130,7 @@ model {
   hotline.proxy.probes -> vendors 'DNS lookup, path trace, TCP connect, TLS handshake'
   hotline.proxy.configLoader -> hotline.config 'reads, watches'
   hotline.proxy.configLoader -> controlPlane 'gets its config, reports applied or failed and health, OpAMP over WebSocket or HTTP'
+  hotline.proxy.openbao -> secretStore 'logs in, reads, has certificates issued, HTTPS'
   hotline.proxy.exporters -> otlpBackend 'records, traces, call metrics, OTLP'
   hotline.proxy.exporters -> hotline.folder 'JSON lines'
   hotline.proxy.exporters -> terminal 'two lines per call'

@@ -10,9 +10,13 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -21,6 +25,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	proxyconfig "hotline-proxy-config"
 	"hotline-proxy/internal/signature"
 	"hotline-proxy/internal/vault"
 )
@@ -73,6 +78,48 @@ var _ = Describe("The vault", func() {
 	It("cannot sign with a key type it does not know, and says so", func() {
 		sut.forVaultOfKeyType("dsa")
 		Expect(sut.SignOneDigest()).To(MatchError(ContainSubstring("unknown key type dsa")))
+	})
+})
+
+var _ = Describe("A vault whose keys a secret store vouches for", func() {
+	sut := issuedVaultSUT{}
+
+	It("warns once while the store's clock is ahead, however often it asks", func() {
+		sut.forStoreWithClockAhead()
+		sut.AskTimes(3)
+		Expect(sut.Warnings()).To(HaveLen(1))
+		Expect(sut.Warnings()[0]).To(ContainSubstring("not valid now"))
+	})
+
+	It("refuses a certificate that names another service, which verify would refuse", func() {
+		sut.forStoreThatIssuesTo("hotline-proxy")
+		sut.SwitchToService("shop-proxy")
+		sut.AskTimes(1)
+		Expect(sut.Warnings()).To(HaveLen(1))
+		Expect(sut.Warnings()[0]).To(ContainSubstring("it names the service hotline-proxy, and this proxy is shop-proxy"))
+	})
+
+	It("signs nothing with the key of another service, until the new one is there", func() {
+		sut.forStoreThatIssues()
+		Expect(sut.SignOneDigest()).To(Succeed())
+		sut.SwitchToService("shop-proxy")
+		Expect(sut.SignOneDigest()).To(MatchError(vault.ErrNotIssued))
+		sut.AskTimes(1)
+		Expect(sut.SignOneDigest()).To(Succeed())
+	})
+
+	It("signs on with the key before while another role is asked, so no batch is lost", func() {
+		sut.forStoreThatIssues()
+		sut.SwitchToRole("other-records")
+		Expect(sut.SignOneDigest()).To(Succeed())
+	})
+
+	It("warns again when another role has the same problem", func() {
+		sut.forStoreThatRefuses()
+		sut.AskTimes(2)
+		sut.SwitchToRole("other-records")
+		sut.AskTimes(2)
+		Expect(sut.Warnings()).To(HaveLen(2))
 	})
 })
 
@@ -157,7 +204,7 @@ func (s *vaultSUT) forVault() { s.forVaultOfKeyType("") }
 func (s *vaultSUT) forVaultOfKeyType(keyType string) {
 	s.start = time.UnixMicro(1_700_000_000_000_000)
 	s.keys = vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}
-	s.vault = vault.New(time.Hour, s.keys, s.start)
+	s.vault = vault.New(time.Hour, nil, nil, s.keys, s.start)
 }
 
 // Signer is the signer the vault gives at its start.
@@ -222,6 +269,101 @@ func (s *vaultSUT) SignaturesCheckingOutOfBatchesSignedAtOnce(n byte) int {
 	return int(good.Load())
 }
 
+// issuedVaultSUT is a vault whose keys a role of a stand-in secret store
+// vouches for, asked every ten seconds, and what it logs.
+type issuedVaultSUT struct {
+	vault *vault.Vault
+	keys  vault.HourlyKeys
+	now   time.Time
+	log   *bytes.Buffer
+}
+
+// forStoreWithClockAhead is a store whose certificates start a minute after
+// the proxy asks.
+func (s *issuedVaultSUT) forStoreWithClockAhead() {
+	s.forStoreThatSigns(time.Minute, func(asked pkix.Name) pkix.Name { return asked })
+}
+
+// forStoreThatIssues is a store that issues what it is asked for.
+func (s *issuedVaultSUT) forStoreThatIssues() {
+	s.forStoreThatSigns(0, func(asked pkix.Name) pkix.Name { return asked })
+}
+
+// forStoreThatIssuesTo is a store whose role always names the same service.
+func (s *issuedVaultSUT) forStoreThatIssuesTo(service string) {
+	s.forStoreThatSigns(0, func(pkix.Name) pkix.Name { return pkix.Name{CommonName: service} })
+}
+
+// forStoreThatSigns is a store whose certificates start after a while and
+// name what named makes of the name asked for.
+func (s *issuedVaultSUT) forStoreThatSigns(after time.Duration, named func(asked pkix.Name) pkix.Name) {
+	s.forStore(func(request *x509.CertificateRequest) ([][]byte, error) {
+		_, signs, err := ed25519.GenerateKey(rand.Reader)
+		Expect(err).NotTo(HaveOccurred())
+		template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: named(request.Subject), Policies: []x509.OID{signature.BatchSigningPolicy()},
+			NotBefore: s.now.Add(after), NotAfter: s.now.Add(time.Hour)}
+		der, err := x509.CreateCertificate(rand.Reader, template, template, request.PublicKey, signs)
+		return [][]byte{der}, err
+	})
+}
+
+// forStoreThatRefuses is a store that refuses every request alike.
+func (s *issuedVaultSUT) forStoreThatRefuses() {
+	s.forStore(func(*x509.CertificateRequest) ([][]byte, error) { return nil, errRefused })
+}
+
+func (s *issuedVaultSUT) forStore(answer storeAnswer) {
+	s.now = time.UnixMicro(1_700_000_000_000_000)
+	s.log = &bytes.Buffer{}
+	s.SwitchToRole("records")
+	s.vault = vault.New(time.Hour, answer, slog.New(slog.NewTextHandler(s.log, nil)), s.keys, s.now)
+}
+
+// SwitchToRole has the config name another role of the store.
+func (s *issuedVaultSUT) SwitchToRole(role string) {
+	s.keys = vault.HourlyKeys{Service: "hotline-proxy", Authority: &proxyconfig.Cert{Name: "records", Issued: &proxyconfig.IssuingRole{
+		Store: &proxyconfig.SecretStore{Name: "main", OpenBao: &proxyconfig.OpenBao{}}, PKIMount: "pki/cel", PKIRole: role,
+	}}}
+}
+
+// SwitchToService has the config name another service.
+func (s *issuedVaultSUT) SwitchToService(service string) { s.keys.Service = service }
+
+// SignOneDigest signs one digest with the signer the vault gives now.
+func (s *issuedVaultSUT) SignOneDigest() error {
+	_, err := s.vault.Signer(s.keys, s.now).Sign([][]byte{make([]byte, 32)})
+	s.vault.Stop() // no key is being made when the test goes on
+	return err
+}
+
+// AskTimes asks the vault for its signer n times, ten seconds apart, and
+// waits each time for the key it makes.
+func (s *issuedVaultSUT) AskTimes(n int) {
+	for range n {
+		s.now = s.now.Add(10 * time.Second)
+		s.vault.Signer(s.keys, s.now)
+		s.vault.Stop()
+	}
+}
+
+// Warnings are the lines logged so far.
+func (s *issuedVaultSUT) Warnings() []string {
+	return strings.Split(strings.TrimSpace(s.log.String()), "\n")
+}
+
+var errRefused = errors.New("the store refuses")
+
+// storeAnswer stands in for a secret store that issues certificates.
+type storeAnswer func(request *x509.CertificateRequest) ([][]byte, error)
+
+func (answer storeAnswer) Issue(_ *proxyconfig.IssuingRole, der []byte, _ time.Duration) ([][]byte, error) {
+	request, err := x509.ParseCertificateRequest(der)
+	if err != nil {
+		return nil, err
+	}
+	return answer(request)
+}
+
 // certificateSUT is one certificate as text, and the key that signed it
 // when the test made it.
 type certificateSUT struct {
@@ -235,7 +377,7 @@ func (s *certificateSUT) forText(text string) { s.text = text }
 // forBatchCertificateMadeAt is the certificate of a vault's key made at
 // made.
 func (s *certificateSUT) forBatchCertificateMadeAt(made time.Time) {
-	s.text = vault.New(time.Hour, vault.HourlyKeys{Service: "hotline-proxy"}, made).Signer(vault.HourlyKeys{Service: "hotline-proxy"}, made).Certificate()
+	s.text = vault.New(time.Hour, nil, nil, vault.HourlyKeys{Service: "hotline-proxy"}, made).Signer(vault.HourlyKeys{Service: "hotline-proxy"}, made).Certificate()
 }
 
 // forCertificateSignedByAnotherKey is an Ed25519 certificate that a key
@@ -319,7 +461,7 @@ func selfMade(public, signer any) []byte {
 // authoritySUT is a vault whose keys a certificate authority signs, and
 // that authority, whole or broken.
 type authoritySUT struct {
-	authority *tls.Certificate
+	authority *proxyconfig.Cert
 	now       time.Time
 }
 
@@ -349,13 +491,13 @@ func (s *authoritySUT) forAuthorityHoldingKey(key any) {
 	if key == nil {
 		key = private
 	}
-	s.authority = &tls.Certificate{Certificate: [][]byte{der}, Leaf: leaf, PrivateKey: key}
+	s.authority = &proxyconfig.Cert{Name: "records", Certificate: &tls.Certificate{Certificate: [][]byte{der}, Leaf: leaf, PrivateKey: key}}
 }
 
 // Signer is the signer of a new vault under the authority.
 func (s *authoritySUT) Signer() vault.Signer {
 	keys := vault.HourlyKeys{Service: "hotline-proxy", Authority: s.authority}
-	return vault.New(time.Hour, keys, s.now).Signer(keys, s.now)
+	return vault.New(time.Hour, nil, nil, keys, s.now).Signer(keys, s.now)
 }
 
 // SignOneDigest signs one digest under the authority.
@@ -366,5 +508,5 @@ func (s *authoritySUT) SignOneDigest() error {
 
 // AuthorityCertificate is the authority's certificate as text.
 func (s *authoritySUT) AuthorityCertificate() string {
-	return base64.StdEncoding.EncodeToString(s.authority.Certificate[0])
+	return base64.StdEncoding.EncodeToString(s.authority.Certificate.Certificate[0])
 }

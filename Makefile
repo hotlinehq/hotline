@@ -59,6 +59,22 @@ test-postgres:
 	go tool covdata textfmt -i=postgres-cover/data -o postgres-cover/program.out
 	test ! -f cover-control-plane.out || tail -q -n +2 postgres-cover/adapter.out postgres-cover/program.out >> cover-control-plane.out
 
+# openbao starts a real OpenBao in Docker, on port 58200, for "make
+# test-openbao". It keeps nothing: "docker stop hotline-test-openbao" ends it
+# and its data. Its root token is "root", so it is for tests only.
+.PHONY: openbao test-openbao
+openbao:
+	docker run --detach --rm --name hotline-test-openbao -p 127.0.0.1:58200:8200 \
+		--add-host host.docker.internal:host-gateway ghcr.io/openbao/openbao:2.7.4 \
+		server -dev -dev-tls -dev-root-token-id=root -dev-listen-address=0.0.0.0:8200 -dev-no-store-token
+
+# test-openbao runs the tests of the proxy's OpenBao adapter against the
+# OpenBao of "make openbao". The other tests use a stand-in, so these say
+# whether a real one works as the stand-in does. They add no coverage.
+test-openbao:
+	for try in $$(seq 30); do curl -ks https://127.0.0.1:58200/v1/sys/health > /dev/null && break; sleep 1; done
+	HOTLINE_OPENBAO_SEES_US_AT=host.docker.internal go test -tags openbao -count=1 ./src/hotline-proxy/internal/openbao/
+
 # app builds the control plane's browser app, which "go build" then puts in
 # its program. A program built without it has the API and no app.
 .PHONY: app app-demo app-test
@@ -379,7 +395,7 @@ lint-proxy:
 	bash .github/scripts/check-test-waits.sh
 	bash .github/scripts/check-goroutines.sh
 	bash .github/scripts/check-goroutines.sh src/hotline-spec
-	cd src/hotline-proxy && go vet -tags fuzz,e2e ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
+	cd src/hotline-proxy && go vet -tags fuzz,e2e,openbao ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
 	# Outside the workspace, so an import its go.mod does not require fails.
 	cd src/hotline-spec && GOWORK=off go vet ./...
 	cd src/hotline-proxy && go run github.com/fe3dback/go-arch-lint@v1.19.3 check --project-path .

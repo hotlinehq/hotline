@@ -59,5 +59,5 @@ func load(files proxyconfig.NamedFiles) (*proxyconfig.Config[string], error) {
 	build := func(name string, spec proxyconfig.File, _ []proxyconfig.File) (string, []string, error) {
 		return name + ":" + strings.TrimSpace(string(spec.Data)), nil, nil
 	}
-	return proxyconfig.Load(files, "hotline-proxy.yaml", at, noEnv, build)
+	return proxyconfig.Load(files, "hotline-proxy.yaml", at, noEnv, noSecretStore, build)
 }

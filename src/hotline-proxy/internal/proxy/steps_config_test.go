@@ -393,9 +393,9 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "an exporter sets tls on a plain http:// endpoint":
 		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: http://collector:4318\n      tls:\n        ca: ca.crt\n"
 		sut.proxy.problem = "exporter http://collector:4318: tls needs an https:// endpoint"
-	case "an exporter sets tls.cert without tls.key":
+	case "an exporter's tls.cert is not in certs":
 		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: https://collector:4318\n      tls:\n        cert: client.crt\n"
-		sut.proxy.problem = "exporter https://collector:4318: tls needs both cert and key, or neither"
+		sut.proxy.problem = "exporter https://collector:4318: tls names the cert client.crt, which is not in certs"
 	case "an exporter's tls.ca file does not exist":
 		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: https://collector:4318\n      tls:\n        ca: missing-ca.crt\n"
 		sut.proxy.problem = "missing-ca.crt"
@@ -403,9 +403,9 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: https://collector:4318\n      tls:\n        ca: " +
 			sut.proxy.writeFile("otlp/empty-ca.crt", "not a certificate\n") + "\n"
 		sut.proxy.problem = "empty-ca.crt holds no PEM certificate"
-	case "an exporter's tls.cert file does not exist":
-		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: https://collector:4318\n      tls:\n        cert: missing.crt\n        key: missing.key\n"
-		sut.proxy.problem = "exporter https://collector:4318: tls: the cert or key file cannot be read"
+	case "a certificate's file does not exist":
+		sut.proxy.rawConfig = start + "exporters:\n  - otlp:\n      endpoint: https://collector:4318\n      tls:\n        cert: client\ncerts:\n  client: { cert: { file: missing.crt }, key: { file: missing.key } }\n"
+		sut.proxy.problem = "certs.client.cert: the file missing.crt cannot be read"
 	case "an exporter's header is neither a value, a file nor an env":
 		sut.proxy.rawConfig = start + exporters + "      headers:\n        Authorization: [a, b]\n"
 		sut.proxy.problem = "cannot unmarshal !!seq into string"
@@ -510,14 +510,6 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("not-passed", sut.apis.apiFor("api.x.com", "")))
 	case "a field name has a typo, such as tlsOrigintion":
 		sut.proxy.rawConfig = sut.apis.raw(start+exporters, integration("shop", sut.apis.apiFor("api.x.com", "    tlsOrigintion: false\n")))
-	case "the config still has an admin section":
-		sut.proxy.rawConfig = "admin:\n  address: \"tcp://127.0.0.1:0\"\n" + one("")
-	case "the telemetry section still has pprof turned on":
-		sut.proxy.rawConfig = sut.apis.raw(start+exporters+"telemetry:\n  pprof: true\n", integration("shop", sut.apis.apiFor("api.x.com", "")))
-	case "the config still has a listen section":
-		sut.proxy.rawConfig = "listen:\n  proxy: \"127.0.0.1:0\"\n" + one("")
-	case "the config still has an issuers section":
-		sut.proxy.rawConfig = "issuers:\n  shop: { cert: a.pem, key: b.pem }\n" + one("")
 	case "the config still has a version field":
 		sut.proxy.rawConfig = "version: \"1\"\n" + one("")
 	case "an exporter without metrics sets temporality":

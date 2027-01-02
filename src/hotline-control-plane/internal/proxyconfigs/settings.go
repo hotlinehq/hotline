@@ -25,7 +25,9 @@ const (
 // file is a proxy's config file. JSON is YAML too, so the proxy reads it.
 type file struct {
 	Settings
-	APIs map[string]fileAPI `json:"apis,omitempty"`
+	// SecretStores stands for the copies in Settings.
+	SecretStores map[string]any     `json:"secretStores,omitempty"`
+	APIs         map[string]fileAPI `json:"apis,omitempty"`
 }
 
 type fileAPI struct {
@@ -33,20 +35,15 @@ type fileAPI struct {
 	Spec  string   `json:"spec"`
 }
 
-// file is what a proxy gets: the settings with each certificate in certs under
-// its ID. Their names are for people only (Peter, 2026-12-31).
+// file is what a proxy gets: the settings with each secret store in
+// secretStores under its ID. Their names are for people only, so a new name
+// changes nothing for proxies.
 func (s Settings) file() file {
-	if len(s.Certificates) > 0 {
-		s.Certs = maps.Clone(s.Certs)
-		if s.Certs == nil {
-			s.Certs = map[string]any{}
-		}
-		for _, certificate := range s.Certificates {
-			s.Certs[certificate.ID.String()] = certificate.Settings
-		}
+	written := file{Settings: s, SecretStores: map[string]any{}}
+	for _, store := range s.SecretStores {
+		written.SecretStores[store.ID.String()] = store.Settings
 	}
-	s.Certificates = nil
-	return file{Settings: s}
+	return written
 }
 
 // problems says what is wrong with the settings, with the rules of the proxy
@@ -57,7 +54,13 @@ func (s Settings) problems(pushAddress string) []string {
 	if length := len(text(s)); length > mostSettings {
 		return []string{fmt.Sprintf("they have %d bytes, and may have %d", length, mostSettings)}
 	}
-	return s.file().problems(pushAddress)
+	problems := s.file().problems(pushAddress)
+	for i := range problems {
+		for _, store := range s.SecretStores {
+			problems[i] = strings.ReplaceAll(problems[i], store.ID.String(), "“"+store.Name+"”")
+		}
+	}
+	return problems
 }
 
 // problems says what is wrong with the settings of a file, with the rules of
@@ -68,13 +71,6 @@ func (f file) problems(pushAddress string) []string {
 	problems = append(problems, s.onlyCollectors()...)
 	problems = append(problems, s.detailsTurnedOff()...)
 	problems = append(problems, s.onHealthPort()...)
-	if _, ok := s.Telemetry["pprof"]; ok {
-		// Only a proxy's command line turns on the profile pages now, but
-		// a proxy of an older build would still serve them from this, with
-		// no password, and the control plane does not know which build a
-		// proxy runs (Peter, 2026-12-29, proxy health Q101).
-		problems = append(problems, "telemetry.pprof: only a proxy's command line turns on the profile pages, with --profile-address; an older proxy would still serve them from this setting")
-	}
 	files := proxyconfig.Named(map[string][]byte{fileName: text(f)})
 	// There is no api in it yet, so no spec to build.
 	warnings, err := proxyconfig.ValidateWithoutMachine[struct{}](files, fileName, nil)
@@ -205,10 +201,12 @@ var inOneLine = regexp.MustCompile(`^line \d+: `)
 func isExpected(warning string) bool {
 	// A missing telemetry section is a problem of its own, named after the
 	// rules of the proxy.
-	// The control plane says why telemetry.pprof is refused itself, also
-	// when the section's warnings are left to the proxy.
+	// Who saves a config may leave a fallback out, or have a store on the
+	// proxy's own machine or a safe network, so those are no mistakes.
 	return strings.HasPrefix(warning, "there is no telemetry section") ||
-		strings.HasPrefix(warning, "telemetry.pprof ") ||
+		strings.HasSuffix(warning, "so no new certificate is made while the secret store cannot be reached") ||
+		strings.HasSuffix(warning, "so both stop when it cannot be reached") ||
+		strings.HasSuffix(warning, "so logins and secrets travel unprotected; use https://") ||
 		strings.HasSuffix(warning, "so the proxy checks this section")
 }
 
@@ -233,7 +231,7 @@ func secretsIn(place string, value any) []string {
 			}
 			for _, header := range inOrder(headers) {
 				if !isReference(headers[header]) {
-					found = append(found, at+"."+header+": the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }")
+					found = append(found, at+"."+header+": the value of a header may be a secret, so write where the proxy finds it, as { env: NAME }, { file: path } or { secretStore: id, path: path, field: name }")
 				}
 			}
 		}
@@ -247,9 +245,13 @@ func secretsIn(place string, value any) []string {
 
 func isReference(value any) bool {
 	reference, _ := value.(map[string]any)
-	_, isVariable := reference["env"].(string)
-	_, isFile := reference["file"].(string)
-	return len(reference) == 1 && (isVariable || isFile)
+	all := func(names ...string) bool {
+		return len(reference) == len(names) && !slices.ContainsFunc(names, func(name string) bool {
+			_, is := reference[name].(string)
+			return !is
+		})
+	}
+	return all("env") || all("file") || all("secretStore", "path", "field")
 }
 
 func listOf(objects []map[string]any) []any {

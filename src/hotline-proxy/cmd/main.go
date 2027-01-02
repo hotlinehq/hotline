@@ -163,8 +163,9 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		logger.Error("trust file refused", "error", err.Error())
 		return exitFail
 	}
+	stores := proxy.NewSecretStores(roots, proxy.SystemClock{}, logger)
 	if command == "validate" {
-		warnings, err := proxy.Validate(*configPath, proxy.SystemClock{}, os.LookupEnv)
+		warnings, err := proxy.Validate(*configPath, proxy.SystemClock{}, os.LookupEnv, stores)
 		if err != nil {
 			logProblems(logger, "config refused", err)
 			return exitFail
@@ -203,6 +204,7 @@ func run(args []string, stdout, stderr io.Writer, signals, reloads <-chan os.Sig
 		Version:       version(),
 		InstanceID:    uuid.NewV7().String(),
 		LookupEnv:     os.LookupEnv,
+		SecretStores:  stores,
 
 		OriginalDestination: originalDestination,
 		Console:             proxy.Console{Out: stdout, Terminal: terminal(asFile(stdout)), JSON: *f == "json"},
@@ -350,13 +352,40 @@ type stopping struct {
 // new calls while /readyz says no, so Kubernetes has time to stop sending
 // them. A second signal cuts the stop short.
 func serve(logger *slog.Logger, o proxy.Options, stop stopping, health *proxy.Health, signals, reloads <-chan os.Signal) int {
-	p, err := proxy.Start(context.Background(), o)
+	p, sig, err := startWhenStoresAnswer(logger, o, signals)
 	if err != nil {
 		logProblems(logger, "hotline proxy did not start", err)
 		return exitFail
 	}
+	if p == nil {
+		logger.Info("hotline proxy stopped before it started", "signal", sig.String())
+		return exitOK
+	}
 	health.AnswerFor(p)
 	return stopWhenAsked(logger, p, stop, signals, func() os.Signal { return watch(p, signals, reloads) })
+}
+
+// startWhenStoresAnswer starts the proxy, and while a secret store that it
+// needs is down tries again every few seconds, for as long as it takes
+// (Peter, 2027-01-01). It gives no proxy, but the signal, when asked to
+// stop first.
+func startWhenStoresAnswer(logger *slog.Logger, o proxy.Options, signals <-chan os.Signal) (*proxy.Proxy, os.Signal, error) {
+	waiting := ""
+	for {
+		p, err := proxy.Start(context.Background(), o)
+		if !errors.Is(err, proxy.ErrSecretStoreDown) {
+			return p, nil, err
+		}
+		if err.Error() != waiting {
+			waiting = err.Error()
+			logger.Warn("waiting for a secret store before the proxy starts", "problem", waiting)
+		}
+		select {
+		case sig := <-signals:
+			return nil, sig, nil
+		case <-time.After(checkEvery):
+		}
+	}
 }
 
 // stopWhenAsked runs watch until it gives the stop signal, then stops the
@@ -410,7 +439,7 @@ func watch(p *proxy.Proxy, signals, reloads <-chan os.Signal) os.Signal {
 			// A failed reload is logged; the config before stays in use.
 			_ = p.Reload()
 		case <-check.C:
-			_, _ = p.CheckFiles()
+			_, _ = p.CheckForChanges()
 		}
 	}
 }

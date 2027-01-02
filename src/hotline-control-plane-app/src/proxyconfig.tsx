@@ -13,6 +13,7 @@ import {
 } from './api.ts';
 import { Link, go } from './address.tsx';
 import { useAction, useAsked } from './asking.ts';
+import { sourceOf, usesOf } from './certs.ts';
 import { ConfigFile } from './configfile.tsx';
 import { Confirm } from './confirm.tsx';
 import { NoPage } from './nopage.tsx';
@@ -20,7 +21,7 @@ import { Field, Icon, Note, Path, Table, TagList, Title, focusHere, focusTitle }
 import type { Place } from './place.ts';
 import { Differences, ProxyConfigEditor, Problems, contentOf } from './proxyconfigform.tsx';
 import type { ProxyConfig, Tags } from './read.ts';
-import { differencesOf, itemName, placesOf } from './settings.ts';
+import { differencesOf, itemName, placesOf, settingLinesOf, withNames } from './settings.ts';
 import { TagFields, linesOf, repeated, tagsIn } from './tagfields.tsx';
 
 // Changing is the version that changes, as it was when the form opened, and the older
@@ -306,7 +307,7 @@ function Pipeline({ place, config }: { place: Place; config: ProxyConfig }): JSX
               {shown.map(([key, { names, value }]) => (
                 <li key={key} className="row">
                   <Path names={names} />
-                  <span className="value">{value}</span>
+                  <span className="value">{withNames(value, config.secretStores ?? [])}</span>
                 </li>
               ))}
               {shown.length === 0 && <li className="none">{chosen.none}.</li>}
@@ -331,43 +332,41 @@ function labelsOf(config: ProxyConfig): string {
   return labels.length === 0 ? '' : `Labels ${labels.join(', ')}`;
 }
 
+const capital = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1);
+
 // Certificates are shared by the stages: the listeners read calls with them, and the
 // ledger signs under one.
 function Certificates({ place, config }: { place: Place; config: ProxyConfig }): JSX.Element | null {
-  const shared = config.certificates ?? [];
-  const written = Object.keys(config.certs ?? {});
-  if (shared.length === 0 && written.length === 0) return null;
-  const usedBy = (id: string): string => {
-    const where = Object.entries(config.listeners)
-      .filter(([, listener]) => JSON.stringify(listener).includes(`"${id}"`))
-      .map(([name]) => `listener ${name}`);
-    if (JSON.stringify(config.ledger ?? {}).includes(`"${id}"`)) where.push('signing');
-    return where.length === 0 ? 'Not used' : `Used by ${where.join(', ')}`;
-  };
+  const lines = settingLinesOf(config);
+  const stores = config.secretStores ?? [];
+  if (lines.certs.length === 0 && stores.length === 0) return null;
+  const nameOf = (id: string): string => stores.find((store) => store.id === id)?.name ?? id;
   return (
     <section aria-label="Certificates">
       <h2>Certificates</h2>
-      <ul className="parts">
-        {shared.map(({ id, name, settings }) => (
-          <li key={id} className="part">
-            <div>
-              <b>{name}</b>
-              <span className="soft">{`${settings.cert}. ${usedBy(id)}.`}</span>
-            </div>
-          </li>
-        ))}
-        {written.map((name) => (
-          <li key={name} className="part">
-            <div>
-              <b>{name}</b>
-              <span className="soft">{`Written in this config. ${usedBy(name)}.`}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <p className="soft">
-        Change them on the page <Link to={place.of('certificates')}>Certificates</Link>.
-      </p>
+      {lines.certs.length > 0 && (
+        <ul className="parts">
+          {lines.certs.map((line) => {
+            const uses = usesOf(line.name, lines).map(({ what }) => what);
+            return (
+              <li key={line.key} className="part">
+                <div>
+                  <b>{line.name}</b>
+                  <span className="soft">
+                    {`${capital(sourceOf(line, nameOf))}. ${uses.length === 0 ? 'Not used' : `Used for ${uses.join(', ')}`}.`}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {stores.length > 0 && (
+        <p className="soft">
+          {`Its proxies read from ${stores.map(({ name }) => name).join(', ')}, of the `}
+          <Link to={place.of('secret-stores')}>secret stores</Link>.
+        </p>
+      )}
     </section>
   );
 }

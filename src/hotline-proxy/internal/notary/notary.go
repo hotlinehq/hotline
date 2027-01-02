@@ -225,7 +225,7 @@ func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, ca
 		ch = n.closedChains[name]
 		delete(n.closedChains, name)
 		if ch == nil {
-			ch = &chain{name: name}
+			ch = &chain{name: name, certificates: map[string]string{}}
 		}
 		n.chains[name] = ch
 	}
@@ -331,6 +331,9 @@ func (n *Notary) tick() {
 	defer n.mu.Unlock()
 	// A tick that fired as the proxy stopped does nothing.
 	if !n.stopped {
+		// Without calls nothing else asks for the key. A new one may need a
+		// secret store, so it is there before the next batch does.
+		_ = n.keyInUse(n.clock.Now())
 		for _, ch := range n.chains {
 			if ch.open != nil {
 				n.close(ch, false)
@@ -373,7 +376,7 @@ func (n *Notary) End(name string) {
 // record needs to go on with it. mu is held.
 func (n *Notary) end(ch *chain) {
 	n.close(ch, true)
-	ch.certificates, ch.keptUnder = nil, ""
+	ch.certificates, ch.keptUnder = map[string]string{}, ""
 	delete(n.chains, ch.name)
 	n.closedChains[ch.name] = ch
 }
@@ -442,11 +445,11 @@ func (n *Notary) close(ch *chain, last bool) {
 			n.batchCertificate, n.batchCertificateSent = n.readBatchCertificate(signer), false
 			n.batchCertificateAt, n.batchCertificateUID = now, ledger.NewRecordUID(now)
 		}
-		if signing.Authority != nil && now.After(signing.Authority.Certificate.Leaf.NotAfter) {
+		if a := signing.Authority; a != nil && a.Certificate != nil && now.After(a.Certificate.Leaf.NotAfter) {
 			// It still signs, as Envoy and HAProxy keep an expired
 			// certificate; verify refuses these batches (Peter, 2026-11-26).
 			n.logger.Warn("the ledger's signing authority has expired and still signs the new hourly key; verify refuses these batches",
-				"cert", signing.CertName, "expired", signing.Authority.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
+				"cert", a.Name, "expired", a.Certificate.Leaf.NotAfter.UTC().Format(time.RFC3339))
 		}
 	}
 	if n.batchCertificate != nil && !n.batchCertificateSent {

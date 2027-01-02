@@ -62,7 +62,7 @@ func reloadSteps(sc *godog.ScenarioContext, sut *reloadSUT) {
 		if err := sut.proxy.start(); err != nil {
 			return err
 		}
-		_, _ = sut.proxy.running.CheckFiles()
+		_, _ = sut.proxy.running.CheckForChanges()
 		return nil
 	})
 	sc.Step(`^the exporter sends records every minute$`, func() error {

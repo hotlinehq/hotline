@@ -218,7 +218,8 @@
     <rect x="1136" y="840" width="186" height="96" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
   </g>
   <text x="640" y="874" font-size="17" font-weight="700" fill="#0F172A">Config loader</text>
-  <text x="640" y="902" font-size="13" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">watches the file, reloads live</text>
+  <text x="640" y="900" font-size="13" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">watches the file, reloads live</text>
+  <text x="640" y="920" font-size="13" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">secrets: file, env or OpenBao</text>
   <text x="958" y="874" font-size="17" font-weight="700" fill="#0F172A">Admin port</text>
   <text x="958" y="900" font-size="12" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">/livez · /readyz</text>
   <text x="958" y="919" font-size="12" fill="#334155" font-family="'SF Mono', Menlo, Consolas, monospace">pprof, when on</text>

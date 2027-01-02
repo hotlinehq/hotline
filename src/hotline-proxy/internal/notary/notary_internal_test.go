@@ -37,6 +37,23 @@ var _ = Describe("A notary whose vault cannot make a key", func() {
 		Expect(sut.Logs()).To(ContainSubstring("could not sign a batch record, it is let go"))
 		Expect(sut.FileText()).NotTo(ContainSubstring(evidence.BatchCertificateEvent))
 	})
+
+	It("still records a secure call that ends after its integration was removed", func() {
+		sut.forHourlyKeyType("no-such-key-type")
+		sut.RecordSecureCalls(1)
+		sut.RemoveIntegration()
+		sut.RecordSecureCalls(1)
+		sut.Stop()
+		Expect(strings.Count(sut.FileText(), "hotline.request")).To(Equal(2))
+	})
+
+	It("still records each call to a secure vendor, with the vendor's certificate once", func() {
+		sut.forHourlyKeyType("no-such-key-type")
+		sut.RecordSecureCalls(2)
+		sut.Stop()
+		Expect(strings.Count(sut.FileText(), "hotline.request")).To(Equal(2))
+		Expect(strings.Count(sut.FileText(), `"hotline.vendor_certificate"`)).To(Equal(1))
+	})
 })
 
 var _ = Describe("A batch certificate record sent again", func() {
@@ -118,7 +135,7 @@ func (s *notarySUT) start(keyType string, otlp []proxyconfig.Exporter) {
 	cfg := &config.Config{Ledger: proxyconfig.Ledger{Every: 10 * time.Second, Signing: proxyconfig.Signing{HourlyKeyType: keyType}}}
 	s.clock = &testClock{now: time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)}
 	s.exporters = exporters
-	s.keys = &vaultKeys{vault: vault.New(time.Hour, vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}, s.clock.Now()), setup: vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}}
+	s.keys = &vaultKeys{vault: vault.New(time.Hour, nil, nil, vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}, s.clock.Now()), setup: vault.HourlyKeys{Service: "hotline-proxy", Type: keyType}}
 	s.notary = New(s.clock, exporters, s.keys, cfg, "test", func() *config.Config { return cfg }, logger)
 	s.chain, s.stopped = &chain{name: "checkout"}, false
 	DeferCleanup(s.Stop)
@@ -133,6 +150,20 @@ func (s *notarySUT) CloseBatches(n int) {
 		s.notary.signing.Wait()
 	}
 }
+
+// RecordSecureCalls records n calls of one integration to a vendor that
+// showed the same certificate.
+func (s *notarySUT) RecordSecureCalls(n int) {
+	vendor := vault.New(time.Hour, nil, nil, vault.HourlyKeys{Service: "a vendor"}, s.clock.Now()).Signer(vault.HourlyKeys{Service: "a vendor"}, s.clock.Now())
+	shown, err := batchCertificateOf(vendor)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	for range n {
+		s.notary.Record(context.Background(), s.notary.config(), "checkout", evidence.Call{At: s.clock.Now(), Observed: s.clock.Now()}, shown)
+	}
+}
+
+// RemoveIntegration ends the chain of the calls, as a reload does.
+func (s *notarySUT) RemoveIntegration() { s.notary.End("checkout") }
 
 // ReadBatchCertificateOfAnAuthorityThatCannotBeRead reads the certificate
 // of the notary's key under an authority that is not a certificate, and

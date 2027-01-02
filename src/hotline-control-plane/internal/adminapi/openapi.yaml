@@ -946,7 +946,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigList' }
-              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { proxyConfigs: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
       operationId: createProxyConfig
@@ -960,7 +960,9 @@ paths:
         The control plane adds the apis that the integrations of the proxy use, so a proxy config
         names none. Its settings have the names they have in a proxy's own config file, and are checked as a
         proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
-        of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
+        of a header, and the `cert` and `key` of a certificate, is `{ env: NAME }` or `{ file: PATH }`,
+        which each proxy reads where it runs, or `{ secretStore: ID, path: PATH, field: NAME }`, which
+        it reads from one of the config's secret stores.
 
         One OTLP exporter sends logs, traces and metrics to the push address of the organization's
         observability source, written out as its `endpoint`, with `signals` not set or naming all
@@ -976,14 +978,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/NewProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } } }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } } }
       responses:
         '201':
           description: The proxy config.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}:
     get:
@@ -999,7 +1001,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
       operationId: changeProxyConfig
@@ -1020,14 +1022,14 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/ChangedProxyConfig' }
-            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificateIds: [0197f3a0-0000-7000-8000-00000000000e], version: 1 }
+            example: { name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStoreIds: [0197f3a0-0000-7000-8000-00000000000e], version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfig' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
       operationId: deleteProxyConfig
@@ -1058,7 +1060,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ProxyConfigVersionList' }
-              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
+              example: { versions: [{ id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 2, savedAt: '2027-01-01T12:00:00Z' }, { id: 0197f3a0-0000-7000-8000-00000000000c, name: prod, tags: { env: prod }, listeners: { apps: { address: 'tcp://:8443', connect: { cert: customer } } }, certs: { customer: { cert: { file: /etc/hotline/ca.pem }, key: { file: /etc/hotline/ca-key.pem } } }, exporters: [{ otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } }, queueFolder: /var/lib/hotline/queue, queueDisk: 1GiB } }], telemetry: { otlp: { endpoint: 'https://otlp.acme.example/otlp', headers: { Authorization: { env: OTLP_AUTHORIZATION } } } }, records: { transform: [{ labels: { service.name: invoices-proxy } }] }, ledger: { batch: { every: 10s } }, specChecks: { queueMemory: 64MiB }, secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }], version: 1, savedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
   /api/v1/proxy-configs/{proxyConfigId}/rollout:
     get:
@@ -1079,95 +1081,100 @@ paths:
               schema: { $ref: '#/components/schemas/ProxyConfigRollout' }
               example: { version: 3, savedAt: '2027-01-01T12:00:00Z', onVersion: 1180, taking: 42, notConnected: 7, failed: [{ problem: 'listener apps: port 8443 is taken', proxies: 2 }, { problem: 'cert 0197f3a0-0000-7000-8000-00000000000e: the file is not there', proxies: 1 }], programs: [{ version: 0.9.0, proxies: 1200 }, { version: 0.8.2, proxies: 32 }] }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/certificates:
+  /api/v1/secret-stores:
     get:
-      operationId: listCertificates
+      operationId: listSecretStores
       tags: [Proxies]
-      summary: List the certificates
+      summary: List the secret stores
       description: In the order of their names.
-      security: [{ session: [viewer], organization: [] }, { apiKey: ['certificates:read'] }]
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['secret-stores:read'] }]
       responses:
         '200':
-          description: The certificates.
+          description: The secret stores.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CertificateList' }
-              example: { certificates: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }] }
+              schema: { $ref: '#/components/schemas/SecretStoreList' }
+              example: { secretStores: [{ id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }] }
         default: { $ref: '#/components/responses/Problem' }
     post:
-      operationId: createCertificate
+      operationId: createSecretStore
       tags: [Proxies]
-      summary: Add a certificate
+      summary: Add a secret store
       description: |-
-        A certificate and its key, as files on each proxy's machine: an entry of `certs` in a proxy's config
-        file, under the certificate's id, which listeners and `ledger.signing.cert` name. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
-        then. Its name is only for people, and no other certificate of the organization has it, or the reply
-        is a `409`. So it is when the organization has 100 certificates already.
-      security: [{ session: [admin], organization: [] }, { apiKey: ['certificates:write'] }]
+        A service that proxies log in to themselves for secret values and certificates: for now an
+        OpenBao. It says where the service is and how a proxy logs in, and holds no secret: what a
+        login needs is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs. The
+        control plane never calls the service.
+
+        Proxy configs use it by its id, and each version of a config keeps a copy of it as it was then.
+        It is in `secretStores` of a proxy's config file under its id, which `certs` and references name.
+        Its name is only for people, and no other secret store of the organization has it, or the
+        reply is a `409`. So it is when the organization has 100 secret stores already.
+      security: [{ session: [admin], organization: [] }, { apiKey: ['secret-stores:write'] }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NewCertificate' }
-            example: { name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem } }
+            schema: { $ref: '#/components/schemas/NewSecretStore' }
+            example: { name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } } }
       responses:
         '201':
-          description: The certificate.
+          description: The secret store.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Certificate' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
+              schema: { $ref: '#/components/schemas/SecretStore' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
-  /api/v1/certificates/{certificateId}:
+  /api/v1/secret-stores/{secretStoreId}:
     get:
-      operationId: getCertificate
+      operationId: getSecretStore
       tags: [Proxies]
-      summary: See a certificate
-      security: [{ session: [viewer], organization: [] }, { apiKey: ['certificates:read'] }]
+      summary: See a secret store
+      security: [{ session: [viewer], organization: [] }, { apiKey: ['secret-stores:read'] }]
       parameters:
-        - { name: certificateId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: secretStoreId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '200':
-          description: The certificate.
+          description: The secret store.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Certificate' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca.pem, key: /etc/hotline/ca-key.pem }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
+              schema: { $ref: '#/components/schemas/SecretStore' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1, changedAt: '2027-01-01T12:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     put:
-      operationId: changeCertificate
+      operationId: changeSecretStore
       tags: [Proxies]
-      summary: Change a certificate
+      summary: Change a secret store
       description: |-
         Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
         new version with the new copy at once, so its proxies get it under its id. When one of those
         configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
         somebody changed it since, the reply is a `409`.
-      security: [{ session: [admin], organization: [] }, { apiKey: ['certificates:write'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['secret-stores:write'] }]
       parameters:
-        - { name: certificateId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: secretStoreId, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/ChangedCertificate' }
-            example: { name: Shop authority, settings: { cert: /etc/hotline/ca-2027.pem, key: /etc/hotline/ca-2027-key.pem }, version: 1 }
+            schema: { $ref: '#/components/schemas/ChangedSecretStore' }
+            example: { name: Main, settings: { openbao: { address: 'https://bao-eu.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 1 }
       responses:
         '200':
           description: The new version.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Certificate' }
-              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Shop authority, settings: { cert: /etc/hotline/ca-2027.pem, key: /etc/hotline/ca-2027-key.pem }, version: 2, changedAt: '2027-01-01T13:00:00Z' }
+              schema: { $ref: '#/components/schemas/SecretStore' }
+              example: { id: 0197f3a0-0000-7000-8000-00000000000e, name: Main, settings: { openbao: { address: 'https://bao-eu.acme.example:8200', login: { kubernetes: { role: hotline-proxy } } } }, version: 2, changedAt: '2027-01-01T13:00:00Z' }
         default: { $ref: '#/components/responses/Problem' }
     delete:
-      operationId: deleteCertificate
+      operationId: deleteSecretStore
       tags: [Proxies]
-      summary: Delete a certificate
+      summary: Delete a secret store
       description: Only one that the newest version of no proxy config uses, or the reply is a `409`.
-      security: [{ session: [admin], organization: [] }, { apiKey: ['certificates:delete'] }]
+      security: [{ session: [admin], organization: [] }, { apiKey: ['secret-stores:delete'] }]
       parameters:
-        - { name: certificateId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: secretStoreId, in: path, required: true, schema: { type: string, format: uuid } }
       responses:
         '204':
           description: It is gone.
@@ -1932,7 +1939,7 @@ components:
     Capability:
       type: string
       description: One thing that a program with an API key may do.
-      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete', 'certificates:read', 'certificates:write', 'certificates:delete', 'metrics:read']
+      enum: ['integrations:read', 'integrations:write', 'integrations:delete', 'apis:read', 'apis:write', 'apis:delete', 'specs:read', 'specs:write', 'proxies:read', 'proxy-configs:read', 'proxy-configs:write', 'proxy-configs:delete', 'secret-stores:read', 'secret-stores:write', 'secret-stores:delete', 'metrics:read']
     NewApiKey:
       type: object
       required: [name, capabilities]
@@ -1970,7 +1977,7 @@ components:
       additionalProperties: true
     ProxyCerts:
       type: object
-      description: The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates.
+      description: The certificates of proxies, as `certs` in a proxy's config file. Each says where a proxy reads its `cert` and `key`, or which secret store issues it with `issued`, and what takes over while that store is down with `fallback`. None holds a certificate or a key itself.
       additionalProperties: true
     ProxyExporter:
       type: object
@@ -2022,40 +2029,38 @@ components:
       properties:
         version: { type: string }
         proxies: { type: integer }
-    Certificate:
+    SecretStore:
       type: object
       required: [id, name, settings, version, changedAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, description: Only for people. }
-        settings: { $ref: '#/components/schemas/CertificateSettings' }
+        settings: { $ref: '#/components/schemas/SecretStoreSettings' }
         version: { type: integer, description: Counts from 1. }
         changedAt: { type: string, format: date-time }
-    CertificateSettings:
+    SecretStoreSettings:
       type: object
-      description: The paths of the certificate's file and its key's file on each proxy's machine.
-      required: [cert, key]
-      properties:
-        cert: { type: string, minLength: 1 }
-        key: { type: string, minLength: 1 }
-    NewCertificate:
+      description: |-
+        An entry of `secretStores` in a proxy's config file, checked as a proxy checks it. For an OpenBao it is `openbao`, with its `address`, an optional `namespace` and `caCert` (the path of a file on each proxy's machine), and one way to log in under `login`: `token`, `kubernetes`, `appRole`, `jwt` or `certificate`.
+      additionalProperties: true
+    NewSecretStore:
       type: object
       required: [name, settings]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: 'For people to read, on one line. Spaces around it are dropped.' }
-        settings: { $ref: '#/components/schemas/CertificateSettings' }
-    ChangedCertificate:
+        settings: { $ref: '#/components/schemas/SecretStoreSettings' }
+    ChangedSecretStore:
       type: object
       required: [name, settings, version]
       properties:
         name: { type: string, minLength: 1, maxLength: 100, description: 'For people to read, on one line. Spaces around it are dropped.' }
-        settings: { $ref: '#/components/schemas/CertificateSettings' }
+        settings: { $ref: '#/components/schemas/SecretStoreSettings' }
         version: { type: integer, minimum: 1, description: The version that was changed. It has to be the newest. }
-    CertificateList:
+    SecretStoreList:
       type: object
-      required: [certificates]
+      required: [secretStores]
       properties:
-        certificates: { type: array, description: In the order of their names., items: { $ref: '#/components/schemas/Certificate' } }
+        secretStores: { type: array, description: In the order of their names., items: { $ref: '#/components/schemas/SecretStore' } }
     NewProxyConfig:
       type: object
       required: [name, listeners, exporters, telemetry]
@@ -2071,7 +2076,7 @@ components:
         records: { $ref: '#/components/schemas/ProxyRecords' }
         ledger: { $ref: '#/components/schemas/ProxyLedger' }
         specChecks: { $ref: '#/components/schemas/ProxySpecChecks' }
-        certificateIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name.' }
+        secretStoreIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The secret stores it uses, in `secretStores` under their ids, which `certs` and references name.' }
     ChangedProxyConfig:
       type: object
       required: [name, listeners, exporters, telemetry, version]
@@ -2087,7 +2092,7 @@ components:
         records: { $ref: '#/components/schemas/ProxyRecords' }
         ledger: { $ref: '#/components/schemas/ProxyLedger' }
         specChecks: { $ref: '#/components/schemas/ProxySpecChecks' }
-        certificateIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name.' }
+        secretStoreIds: { type: array, maxItems: 100, items: { type: string, format: uuid }, description: 'The secret stores it uses, in `secretStores` under their ids, which `certs` and references name.' }
         version: { type: integer, minimum: 1, description: The version that was changed. It has to be the newest. }
     ProxyConfig:
       type: object
@@ -2106,7 +2111,7 @@ components:
         records: { $ref: '#/components/schemas/ProxyRecords' }
         ledger: { $ref: '#/components/schemas/ProxyLedger' }
         specChecks: { $ref: '#/components/schemas/ProxySpecChecks' }
-        certificates: { type: array, items: { $ref: '#/components/schemas/Certificate' }, description: 'Copies of the certificates it has, as they were when this version was saved.' }
+        secretStores: { type: array, items: { $ref: '#/components/schemas/SecretStore' }, description: 'Copies of the secret stores it uses, as they were when this version was saved.' }
         version: { type: integer, description: Counts from 1. }
         savedAt: { type: string, format: date-time }
     ProxyConfigList:

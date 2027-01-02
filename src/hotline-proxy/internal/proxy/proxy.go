@@ -18,6 +18,7 @@ import (
 	"hotline-proxy/internal/probe"
 	"hotline-proxy/internal/record"
 	"hotline-proxy/internal/telemetry"
+	"hotline-proxy/internal/vault"
 	"hotline-spec/santhosh"
 	"io"
 	"log/slog"
@@ -110,6 +111,9 @@ type Options struct {
 	// LookupEnv reads the environment, for secrets the config reads from
 	// it.
 	LookupEnv func(string) (string, bool)
+	// SecretStores are where the config reads secrets and has certificates
+	// issued; new ones, that trust RootCAs, when not set.
+	SecretStores *SecretStores
 	// CheckWorkers is how many spec checks run at once: by default one
 	// per processor core the proxy may use.
 	CheckWorkers int
@@ -194,6 +198,8 @@ type Proxy struct {
 	// notary and checks are stopped at shutdown and resized on a reload;
 	// ingress knows them only through its own interfaces.
 	notary *notary.Notary
+	// keys are the keys the notary signs with.
+	keys hourlyKeys
 	// learned are the integrations the control plane told of.
 	learned    *config.Learned
 	checks     *checks.Line
@@ -217,7 +223,10 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if o.Files == nil {
 		o.Files = config.Disk{}
 	}
-	cfg, err := loadConfig(o.Files, o.ConfigPath, o.Clock.Now(), o.LookupEnv)
+	if o.SecretStores == nil {
+		o.SecretStores = NewSecretStores(o.RootCAs, o.Clock, o.Logger)
+	}
+	cfg, err := loadConfig(o.Files, o.ConfigPath, o.Clock.Now(), o.LookupEnv, o.SecretStores, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -255,6 +264,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		Clock:              o.Clock,
 		Logger:             o.Logger,
 		Hashes:             ledgerHashes{&ledger.Hasher{}},
+		Issuer:             ingress.Issuer(o.SecretStores),
 	}, HostCertificates: ingress.HostCertificates(o.HostCertificates)}
 	own := telemetry.New(ownExport.Meter())
 	h.Own = own
@@ -269,7 +279,8 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	// Each service is handed over as the receiver's own interface, such as
 	// probe.Recorder(notaries), so the arch lint's deep scan sees no arrow
 	// from the receiver to the service's package (packages.md, rule 1b).
-	notaries := notary.New(o.Clock, notary.Exporter(exporters), notary.Keys(newHourlyKeys(exporters.ServiceName, cfg, h.Config.Load, o.Clock.Now())), cfg, o.Version, h.Config.Load, o.Logger)
+	keys := newHourlyKeys(exporters.ServiceName, cfg, h.Config.Load, vault.Issuer(o.SecretStores), o.Logger, o.Clock.Now())
+	notaries := notary.New(o.Clock, notary.Exporter(exporters), notary.Keys(keys), cfg, o.Version, h.Config.Load, o.Logger)
 	h.Notary = notaries
 	learned.Use(h.Config.Load, notaries.End)
 	// Probes look up and connect with the plain resolver and dialer (see
@@ -301,6 +312,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		handler:      h,
 		probes:       probes,
 		notary:       notaries,
+		keys:         keys,
 		learned:      learned,
 		checks:       line,
 		tunnelServer: newServer(h),
@@ -320,7 +332,8 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	for _, c := range cfg.Listeners {
 		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
-	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, logger: o.Logger}
+	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, stores: o.SecretStores, logger: o.Logger}
+	o.SecretStores.Use(cfg.SecretStores)
 	// From now on the own telemetry reads the listeners' certificates from a goroutine of its own, under partsMu, as
 	// a reload may change them.
 	own.Observe(p.certificates, line.Held)
@@ -376,10 +389,11 @@ func closeSockets(sockets map[string]*ingress.Socket) {
 }
 
 // Validate checks a config and every spec and certificate it points to,
-// without starting anything. A config with problems is refused with all of
+// without starting anything. It reads what the secret stores keep and logs
+// in to those that issue certificates, as a start does. A config with problems is refused with all of
 // them listed. A valid config may still come with warnings, as at start.
-func Validate(configPath string, clock Clock, lookupEnv func(string) (string, bool)) ([]string, error) {
-	cfg, err := loadConfig(config.Disk{}, configPath, clock.Now(), lookupEnv)
+func Validate(configPath string, clock Clock, lookupEnv func(string) (string, bool), stores *SecretStores) ([]string, error) {
+	cfg, err := loadConfig(config.Disk{}, configPath, clock.Now(), lookupEnv, stores, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -459,6 +473,7 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 	}
 	// Every record is in, so each chain ends with its last batch.
 	p.notary.Stop()
+	p.keys.vault.Stop()
 	// The proxy's own numbers go last, so they count the final sends.
 	err = errors.Join(err, p.exporters.shutdown(ctx))
 	p.draining.Wait()
@@ -488,8 +503,10 @@ func (p *Proxy) certificates() map[string]time.Time {
 	for _, li := range p.listeners {
 		li.Certificates(at)
 	}
-	if signing := p.handler.Config.Load().Ledger.Signing; signing.Authority != nil {
-		at["ledger.signing"] = signing.Authority.Certificate.Leaf.NotAfter
+	// What a secret store issues with is the store's to watch; its last
+	// fallback may be here.
+	if a := p.handler.Config.Load().Ledger.Signing.Authority; a != nil && a.Last().Certificate != nil {
+		at["ledger.signing"] = a.Last().Certificate.Leaf.NotAfter
 	}
 	return at
 }
@@ -507,9 +524,14 @@ func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(st
 }
 
 // loadConfig loads the config at path, its specs checked with the
-// santhosh schema engine: the proxy is where the engine is chosen.
-func loadConfig(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool)) (*config.Config, error) {
-	return config.Load(files, path, now, lookupEnv, santhosh.NewEngine)
+// santhosh schema engine: the proxy is where the engine is chosen. Every
+// certificate it needs can then be had, or is in use already, in running.
+func loadConfig(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool), stores *SecretStores, running map[string]*proxyconfig.Cert) (*config.Config, error) {
+	cfg, err := config.Load(files, path, now, lookupEnv, stores.Read, santhosh.NewEngine)
+	if err == nil {
+		err = reachIssuers(cfg, stores, running)
+	}
+	return cfg, err
 }
 
 // ledgerHashes is the ledger's hasher as a record and an ingress know it:

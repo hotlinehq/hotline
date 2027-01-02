@@ -6,7 +6,7 @@ import "strings"
 // sent to the proxy, which carry no CONNECT.
 type Transparent struct {
 	// Certificate authority signs the certificates shown for each site.
-	Authority *TLS `reload:"live"`
+	Authority *Cert `reload:"live"`
 	// Integration is the ID of every call on the port; empty means
 	// not-passed.
 	Integration string `reload:"live"`
@@ -22,7 +22,7 @@ type Transparent struct {
 // and socks5 parts share it (Peter, 2026-11-13 and 2026-12-09).
 type ByPort struct {
 	// Certificate authority signs the certificates shown for each site.
-	Authority *TLS `reload:"live"`
+	Authority *Cert `reload:"live"`
 	// Passthrough lists sites relayed untouched.
 	Passthrough Passthrough `reload:"live"`
 	// ports are the ports, written as text, whose connections are read as

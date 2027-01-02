@@ -3,6 +3,7 @@
 package proxy_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"io"
@@ -148,7 +149,7 @@ func controlPlaneSteps(sc *godog.ScenarioContext, p *program) {
 		}
 		return nil
 	})
-	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config)$`, sut.sendChanged)
+	sc.Step(`^the control plane sends a config (that is not valid YAML|whose spec is not valid|with integration other-shop too|with no file for the role config|with a second secret in the OpenBao)$`, sut.sendChanged)
 	sc.Step(`^the control plane holds a config with no listeners$`, func() error {
 		sut.mu.Lock()
 		defer sut.mu.Unlock()
@@ -267,6 +268,9 @@ func (sut *controlPlaneSUT) change(change string) {
 		config.Body = []byte("listeners: [proxy\n")
 	case "whose spec is not valid":
 		sut.files["specs/test-vendor.yaml"].Body = []byte("openapi: 3.2.0\npaths: [not, a, map]\n")
+	case "with a second secret in the OpenBao":
+		config.Body = bytes.Replace(config.Body, []byte("      headers:\n"),
+			[]byte("      headers:\n        X-Second: { secretStore: main, path: secret/hotline/second, field: token }\n"), 1)
 	case "with no file for the role config":
 		config.Role = "spec"
 	case "the config of integration test-shop for the test vendor":

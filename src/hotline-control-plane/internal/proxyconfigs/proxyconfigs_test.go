@@ -165,7 +165,7 @@ var _ = Describe("A proxy config", func() {
 		Entry("to an endpoint the proxy reads on its machine", ownToSource(map[string]any{"endpoint": map[string]any{"env": "COLLECTOR"}}),
 			"the telemetry section does not send the proxy's own health numbers to http://127.0.0.1:4318, where the organization's observability source takes them"),
 		Entry("with a secret written out", ownToSource(map[string]any{"headers": map[string]any{"Authorization": "Bearer secret"}}),
-			"telemetry.otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }"),
+			"telemetry.otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME }, { file: path } or { secretStore: id, path: path, field: name }"),
 		Entry("with a setting a proxy could not use", ownToSource(map[string]any{"metricInterval": "soon"}),
 			`telemetry.otlp: metricInterval "soon" must be a duration above zero, such as 15s`),
 		Entry("turning off a metric the details do not read", withDisabled("go.memory.gc.goal")),
@@ -255,7 +255,7 @@ var _ = Describe("A proxy config", func() {
 		Entry("secrets written out", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","headers":{"Authorization":"Bearer secret"},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
 			"exporters[0].otlp.endpoint: it may have no @, as what stands before one may be a password: use headers",
-			"exporters[0].otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME } or { file: path }",
+			"exporters[0].otlp.headers.Authorization: the value of a header may be a secret, so write where the proxy finds it, as { env: NAME }, { file: path } or { secretStore: id, path: path, field: name }",
 			"exporter https://eva:secret@collector.example: the endpoint may not hold a user name or password; use headers"),
 		Entry("a password in an endpoint, next to a setting that only the proxy can read", `{"listeners":{"apps":{"address":"tcp://:8080"}},"exporters":[
 			{"otlp":{"endpoint":"https://eva:secret@collector.example","tls":{"ca":{"env":"CA"}},"queueFolder":"q","queueDisk":"1GiB"}}]}`,
@@ -265,7 +265,7 @@ var _ = Describe("A proxy config", func() {
 	It("may say where the proxy finds secrets and certificates, on its own machine", func() {
 		var found proxyconfigs.Settings
 		Expect(json.Unmarshal([]byte(`{
-			"certs":{"site":{"cert":"/etc/hotline/site.pem","key":"/etc/hotline/site.key"}},
+			"certs":{"site":{"cert":{"file":"/etc/hotline/site.pem"},"key":{"env":"SITE_KEY"}}},
 			"listeners":{"apps":{"address":"tcp://:8080","tls":{"cert":"site"}}},
 			"exporters":[{"otlp":{"endpoint":{"env":"COLLECTOR"},"headers":{"Authorization":{"env":"TOKEN"},"x":{"file":"/run/x"}},"queueFolder":"q","queueDisk":"1GiB"}},
 				{"otlp":{"endpoint":"http://127.0.0.1:4318","queueFolder":"r","queueDisk":"1GiB"}}],
@@ -557,9 +557,9 @@ func (s *frailStore) ProxyConfigs(ctx context.Context, organization uuid.UUID) (
 	return configs, errors.Join(err, s.fails("configs"))
 }
 
-func (s *frailStore) Parts(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.Part, error) {
-	parts, err := s.Store.Parts(ctx, organization)
-	return parts, errors.Join(err, s.fails("parts"))
+func (s *frailStore) SecretStores(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.SecretStore, error) {
+	stores, err := s.Store.SecretStores(ctx, organization)
+	return stores, errors.Join(err, s.fails("secret stores"))
 }
 
 func (s *frailStore) UsedAPIs(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.UsedAPI, error) {
@@ -657,7 +657,7 @@ func withDisabled(names ...any) map[string]any {
 // gone is why telemetry.pprof is refused: only a proxy's command line serves
 // the profile pages (Peter, 2026-12-29, proxy health Q101), and a proxy of
 // an older build would still serve them from it.
-const gone = "telemetry.pprof: only a proxy's command line turns on the profile pages, with --profile-address; an older proxy would still serve them from this setting"
+const gone = "field pprof is not a setting"
 
 // withHeaderFromMachine adds a header the proxy reads on its own machine
 // to the telemetry section, so its warnings are left to the proxy.

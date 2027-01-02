@@ -55,8 +55,8 @@ Mount the Secret in the proxy and point the config at it:
 
 ```yaml
 certs:
-  customer: { cert: /etc/hotline/ca/tls.crt, key: /etc/hotline/ca/tls.key }   # the certificate authority
-  internal: { cert: /etc/hotline/tls/tls.crt, key: /etc/hotline/tls/tls.key } # the proxy's own certificate
+  customer: { cert: { file: /etc/hotline/ca/tls.crt }, key: { file: /etc/hotline/ca/tls.key } }   # the certificate authority
+  internal: { cert: { file: /etc/hotline/tls/tls.crt }, key: { file: /etc/hotline/tls/tls.key } } # the proxy's own certificate
 listeners:
   apps:
     address: tcp://:8443

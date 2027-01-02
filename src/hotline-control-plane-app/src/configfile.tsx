@@ -8,12 +8,14 @@ type Values = Record<string, unknown>;
 const isValues = (value: unknown): value is Values =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// fileOf is what the control plane sends: each certificate in certs under its id. The
-// apis are added for each proxy.
+// fileOf is what the control plane sends: each secret store under its id. The apis are
+// added for each proxy.
 export function fileOf(config: ProxyConfig): Values {
-  const certs = { ...config.certs };
-  for (const { id, settings } of config.certificates ?? []) certs[id] = settings;
+  const { secretStores = [], certs = {} } = config;
   return {
+    ...(secretStores.length === 0
+      ? {}
+      : { secretStores: Object.fromEntries(secretStores.map(({ id, settings }) => [id, settings])) }),
     listeners: config.listeners,
     ...(Object.keys(certs).length === 0 ? {} : { certs }),
     ...(config.records === undefined ? {} : { records: config.records }),
@@ -25,18 +27,22 @@ export function fileOf(config: ProxyConfig): Values {
 }
 
 const comments: Record<string, string> = {
+  secretStores: 'Secret stores, each under its id',
   listeners: '1. Ingresses: where apps reach the proxy',
-  certs: 'Certificates, each shared one under its id',
+  certs: 'Certificates: read from somewhere, or issued by a secret store',
   records: '3. Processing and signing: labels on every record',
   ledger: '3. Processing and signing: how batches of records are signed',
   exporters: '4. Records go to: OpenTelemetry collectors',
   telemetry: "The proxy's own health numbers",
 };
 
+// beforeChecks are the sections above the line on stage 2, which has none.
+const beforeChecks = new Set(['secretStores', 'listeners', 'certs']);
+
 export function ConfigFile({ config }: { config: ProxyConfig }): JSX.Element {
   const file = fileOf(config);
   const names = new Map<string, string>();
-  for (const { id, name } of config.certificates ?? []) names.set(id, name);
+  for (const { id, name } of config.secretStores ?? []) names.set(id, name);
   const lines: ReactNode[] = [];
   const say = (indent: number, ...parts: ReactNode[]): void => {
     lines.push(
@@ -47,10 +53,9 @@ export function ConfigFile({ config }: { config: ProxyConfig }): JSX.Element {
       </span>,
     );
   };
-  // Checks, stage 2, have no section: they come after the ingresses and their certificates.
   let checksSaid = false;
   for (const [section, value] of Object.entries(file)) {
-    if (!checksSaid && section !== 'listeners' && section !== 'certs') {
+    if (!checksSaid && !beforeChecks.has(section)) {
       say(
         0,
         <span className="comment"># 2. Checks are set for you: each proxy gets the apis of its integrations.</span>,
@@ -80,7 +85,8 @@ function write(key: string | undefined, value: unknown, indent: number, say: Say
           </span>,
           ': ',
         ];
-  const named = typeof key === 'string' ? names.get(key) : undefined;
+  // An id says nothing to people, as a key or as a value, so its name stands behind it.
+  const named = names.get(key ?? '') ?? (typeof value === 'string' ? names.get(value) : undefined);
   const note = named === undefined ? [] : [<span key="n" className="comment">{` # ${named}`}</span>];
   if (Array.isArray(value) && value.length > 0) {
     say(indent, ...head);

@@ -45,9 +45,9 @@ const (
 	ReadProxyConfigs   Capability = "proxy-configs:read"
 	WriteProxyConfigs  Capability = "proxy-configs:write"
 	DeleteProxyConfigs Capability = "proxy-configs:delete"
-	ReadCertificates   Capability = "certificates:read"
-	WriteCertificates  Capability = "certificates:write"
-	DeleteCertificates Capability = "certificates:delete"
+	ReadSecretStores   Capability = "secret-stores:read"
+	WriteSecretStores  Capability = "secret-stores:write"
+	DeleteSecretStores Capability = "secret-stores:delete"
 	ReadMetrics        Capability = "metrics:read"
 )
 
@@ -55,7 +55,7 @@ func (c Capability) isKnown() bool {
 	return slices.Contains([]Capability{
 		ReadIntegrations, WriteIntegrations, DeleteIntegrations, ReadAPIs, WriteAPIs, DeleteAPIs, ReadSpecs, WriteSpecs, ReadProxies,
 		ReadProxyConfigs, WriteProxyConfigs, DeleteProxyConfigs,
-		ReadCertificates, WriteCertificates, DeleteCertificates, ReadMetrics,
+		ReadSecretStores, WriteSecretStores, DeleteSecretStores, ReadMetrics,
 	}, c)
 }
 

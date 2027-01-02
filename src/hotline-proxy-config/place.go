@@ -26,6 +26,14 @@ func (p place) String() string {
 	return text.String()
 }
 
+// first is the section of the config the part is in, nil at the top.
+func (p place) first() any {
+	if len(p) == 0 {
+		return nil
+	}
+	return p[0]
+}
+
 // last is the key or index of the part itself, nil at the top.
 func (p place) last() any {
 	if len(p) == 0 {

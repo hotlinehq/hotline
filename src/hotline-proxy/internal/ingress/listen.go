@@ -11,8 +11,6 @@ import (
 	"errors"
 	"fmt"
 	proxyconfig "hotline-proxy-config"
-	"hotline-proxy/internal/clock"
-	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -89,11 +87,11 @@ type tlsHolder struct {
 	signer *interceptor
 }
 
-func newTLSHolder(t *proxyconfig.ListenerTLS, slots uint64, clock clock.Clock, logger *slog.Logger) *tlsHolder {
+func newTLSHolder(t *proxyconfig.ListenerTLS, s signing) *tlsHolder {
 	if t.Sign {
-		return &tlsHolder{signer: newInterceptor(t.Cert, slots, clock, logger)}
+		return &tlsHolder{signer: newInterceptor(t.Cert, s)}
 	}
-	return &tlsHolder{shown: newAppCert(t.Cert, logger)}
+	return &tlsHolder{shown: newCertHolder(t.Cert, s.logger)}
 }
 
 // Config is the TLS setup: TLS 1.3 or higher, the key exchanges of
@@ -127,15 +125,16 @@ func (t *tlsHolder) Set(c *proxyconfig.ListenerTLS) {
 		t.shown.Set(c.Cert)
 		return
 	}
-	t.signer.Authority.Set(c.Cert)
+	t.signer.Set(c.Cert)
 }
 
-// NotAfter is when the certificate shown, or the one signing, expires.
-func (t *tlsHolder) NotAfter() time.Time {
+// NotAfter is when the certificate shown, or the one signing, expires;
+// false when a secret store holds it.
+func (t *tlsHolder) NotAfter() (time.Time, bool) {
 	if t.shown != nil {
-		return t.shown.Get().Leaf.NotAfter
+		return t.shown.Get().Leaf.NotAfter, true
 	}
-	return t.signer.Authority.Get().Leaf.NotAfter
+	return t.signer.NotAfter()
 }
 
 // listenSocket opens the socket file of a listener, such as the one the

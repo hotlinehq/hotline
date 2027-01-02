@@ -4,7 +4,6 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   const token = await hotline.token('all');
   await hotline.proxyConnects(token, { env: 'prod' });
   await hotline.proxyConnects(token, { env: 'dev' });
-  await hotline.hasCertificate('ours');
   await hotline.as('admin');
   await hotline.follow('Proxy configs');
   await hotline.reads('No proxy configs yet.');
@@ -13,14 +12,15 @@ test('an admin adds a proxy config, and sees what goes where before it does', as
   await page.getByLabel('Name', { exact: true }).fill('prod');
   await page.getByLabel('Tag name').fill('env');
   await page.getByLabel('Tag value').fill('prod');
-  await page.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
+  await page.getByLabel('Certificate for signing', { exact: true }).selectOption('Add one from files or variables…');
+  await hotline.fillsCertificate('certificate');
   await hotline.reads('Nowhere yet: add the collector of the observability source.');
   await hotline.addsCollector('http://127.0.0.1:4322');
 
   await hotline.press('Review');
 
-  await expect(hotline.row('listeners › tunnels › connect › cert')).toContainText('ours');
-  await expect(hotline.row('certificates › ours › cert')).toContainText('/etc/hotline/ca.pem');
+  await expect(hotline.row('listeners › tunnels › connect › cert')).toContainText('certificate');
+  await expect(hotline.row('certs › certificate › cert')).toContainText('file /etc/hotline/ca.pem');
   await expect(hotline.row('exporters › 127.0.0.1:4322 › otlp › endpoint')).toContainText('http://127.0.0.1:4322');
   await expect(hotline.row('telemetry › otlp › endpoint')).toContainText('http://127.0.0.1:4322');
   await hotline.reads('It goes at once to 1 connected proxy.');
@@ -84,7 +84,6 @@ test('the form says all that a proxy could not use', async ({ hotline }) => {
 
 test('every kind of ingress has its own card, with the fields of its kind', async ({ hotline }) => {
   await hotline.hasProxyConfig('prod');
-  await hotline.hasCertificate('ours');
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
@@ -100,7 +99,8 @@ test('every kind of ingress has its own card, with the fields of its kind', asyn
   ]);
   await page.getByRole('button', { name: /^Sent by a firewall/ }).click();
   const card = page.getByRole('group', { name: 'Sent by a firewall at :15001' });
-  await card.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
+  await card.getByLabel('Certificate for signing', { exact: true }).selectOption('Add one from files or variables…');
+  await hotline.fillsCertificate('certificate');
   await card.getByText('More settings').click();
   await card.getByLabel('Sites relayed untouched', { exact: true }).fill('*.bank.example');
   await card.getByLabel('Sites relayed untouched', { exact: true }).press('Enter');
@@ -111,8 +111,8 @@ test('every kind of ingress has its own card, with the fields of its kind', asyn
     'listeners › firewall › addressNonetcp://:15001',
     /^listeners › firewall › transparent › certNone/,
     'listeners › firewall › transparent › passthrough › *.bank.exampleNone*.bank.example',
-    'certificates › ours › certNone/etc/hotline/ca.pem',
-    'certificates › ours › keyNone/etc/hotline/ca-key.pem',
+    'certs › certificate › certNonefile /etc/hotline/ca.pem',
+    'certs › certificate › keyNonefile /etc/hotline/ca-key.pem',
   ]);
   await hotline.press('Edit');
   await card.getByRole('checkbox', { name: 'Read nothing, only relay the bytes' }).check();
@@ -123,6 +123,8 @@ test('every kind of ingress has its own card, with the fields of its kind', asyn
     'listeners › firewall › addressNonetcp://:15001',
     'listeners › firewall › protocolNonetcp',
     'listeners › firewall › transparentNoneon',
+    'certs › certificate › certNonefile /etc/hotline/ca.pem',
+    'certs › certificate › keyNonefile /etc/hotline/ca-key.pem',
   ]);
 });
 
@@ -150,7 +152,7 @@ test('a config saved with many settings opens with each in its field, and change
         apps: { address: 'tcp://:8080', socks5: { cert: 'ours' } },
         web: { address: 'tcp://:8443', connect: { cert: 'ours', passthrough: ['a.example'] } },
       },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [
         {
           otlp: {
@@ -267,7 +269,7 @@ test('what a proxy reads on its machine shows as such, and can be typed here aga
     {},
     {
       listeners: { apps: { address: { env: 'ADDRESS' }, connect: { cert: 'ours' } } },
-      certs: { ours: { cert: { env: 'CA_FILE' }, key: '/ca-key.pem' } },
+      certs: { ours: { cert: { env: 'CA_FILE' }, key: { file: '/ca-key.pem' } } },
       exporters: [{ otlp: { endpoint: { env: 'COLLECTOR' }, queueFolder: '/queue', queueDisk: '1GiB' } }, toSource],
       telemetry: ownToSource,
     },
@@ -279,8 +281,9 @@ test('what a proxy reads on its machine shows as such, and can be typed here aga
   await expect(page.getByRole('group', { name: 'Tunnels at the address in the variable ADDRESS' })).toBeVisible();
   await expect(page.getByLabel('Address: name of the variable')).toHaveValue('ADDRESS');
   await expect(page.getByLabel('Address of the collector: name of the variable')).toHaveValue('COLLECTOR');
-  await page.getByText('Certificates written in this config (1)').click();
-  await expect(page.getByLabel('File of the certificate: name of the variable')).toHaveValue('CA_FILE');
+  const ours = hotline.card('ours');
+  await expect(ours.getByLabel('Variable with the certificate')).toHaveValue('CA_FILE');
+  await expect(ours.getByLabel('File of its key')).toHaveValue('/ca-key.pem');
   await page.getByLabel('Name', { exact: true }).first().fill('main');
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText('nameprodmain');
@@ -289,14 +292,13 @@ test('what a proxy reads on its machine shows as such, and can be typed here aga
   await page.getByRole('button', { name: /^Value source for Address, now: Read from a variable/ }).click();
   await page.getByRole('menuitemradio', { name: 'Type the value here' }).click();
   await page.getByLabel('Address', { exact: true }).fill('tcp://:8080');
-  await page.getByRole('button', { name: /^Value source for File of its key, now: Type/ }).click();
-  await page.getByRole('menuitemradio', { name: /Read from a file/ }).click();
-  await page.getByLabel('File of its key: path of the file').fill('/etc/hotline/key-path');
+  await ours.getByRole('button', { name: 'Read both from the same place' }).click();
+  await ours.getByLabel('Variable with its key').fill('CA_KEY');
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText([
     'nameprodmain',
     'listeners › apps › addressvariable ADDRESStcp://:8080',
-    'certs › ours › key/ca-key.pemfile /etc/hotline/key-path',
+    'certs › ours › keyfile /ca-key.pemvariable CA_KEY',
   ]);
 });
 
@@ -345,39 +347,6 @@ test('a proxy that cannot use its config is first, and says why', async ({ hotli
     '1 proxy: listen tcp :8080: bind: address already in use',
   );
   await expect(hotline.page.getByRole('button', { name: 'Change' })).toHaveCount(0);
-});
-
-test('a shared certificate is added once, and stays while a proxy config uses it', async ({ hotline }) => {
-  await hotline.as('admin');
-  await hotline.follow('Certificates');
-  await hotline.sees('Certificates');
-  const { page } = hotline;
-  await hotline.follow('Add a certificate');
-  await hotline.sees('Add a certificate');
-  const form = page.getByRole('form', { name: 'Certificate' });
-  await form.getByLabel('Name', { exact: true }).fill('ours');
-  await form.getByLabel('File of the certificate').fill('/etc/hotline/ca.pem');
-  await form.getByLabel('File of its key').fill('/etc/hotline/ca-key.pem');
-  await hotline.press('Save');
-  await hotline.reads('/etc/hotline/ca.pem');
-  await hotline.follow('Proxy configs');
-  await hotline.follow('Add a proxy config');
-  await page.getByLabel('Name', { exact: true }).fill('prod');
-  await page.getByLabel('Certificate for signing', { exact: true }).selectOption({ label: 'ours' });
-  await hotline.addsCollector('http://127.0.0.1:4322');
-  await hotline.press('Review');
-  await hotline.press('Send to proxies');
-  await hotline.sees('prod');
-  await expect(page.getByLabel('Certificates')).toContainText('ours');
-
-  await page.getByLabel('Pages').getByRole('link', { name: 'Certificates' }).click();
-  await hotline.opens('ours');
-  await hotline.press('Remove ours');
-  await hotline.press('Remove the certificate');
-
-  await expect(page.getByRole('alert')).toContainText('A proxy config uses it');
-  await page.getByLabel('Pages').getByRole('link', { name: 'Certificates' }).click();
-  await expect(hotline.row('ours')).toContainText('/etc/hotline/ca.pem');
 });
 
 test('a draft stays in the browser over a reload, until it is sent or thrown away', async ({ hotline }) => {
@@ -439,7 +408,7 @@ test('a draft of an older build of the app is not used, and going back to a vers
       each.startsWith('hotline.proxy-config-draft.'),
     )) {
       const draft = window.localStorage.getItem(key) ?? '{}';
-      window.localStorage.setItem(key, draft.replace('"shape":3', '"shape":2'));
+      window.localStorage.setItem(key, draft.replace('"shape":4', '"shape":3'));
     }
   });
   await page.reload();
@@ -461,23 +430,6 @@ test('a draft of an older build of the app is not used, and going back to a vers
   await hotline.press('Change');
   await hotline.reads(/Your draft from .* is back/);
   await expect(page.getByLabel('Address', { exact: true })).toHaveValue('tcp://:9093');
-});
-
-test('a certificate is not saved over a version that another admin saved while it was open', async ({ hotline }) => {
-  const id = await hotline.hasCertificate('ours');
-  await hotline.page.clock.install();
-  await hotline.as('admin');
-  await hotline.follow('Certificates');
-  await hotline.opens('ours');
-  await hotline.sees('Change ours');
-  await hotline.changesCertificate(id, 'theirs');
-  const asked = hotline.page.waitForResponse((response) => response.url().endsWith(`/api/v1/certificates/${id}`));
-  await hotline.page.clock.fastForward(3_601_000);
-  await asked;
-  await hotline.page.getByLabel('Name', { exact: true }).fill('mine');
-  await hotline.press('Save');
-
-  await expect(hotline.page.getByRole('alert')).toContainText(/newer|meantime|version/);
 });
 
 test('removing the first of two collectors shows that one removed', async ({ hotline }) => {
@@ -518,27 +470,6 @@ test('a new address of a collector is one change, told by the new address', asyn
     'exporters › 127.0.0.1:4399 › otlp › endpointhttp://127.0.0.1:4322http://127.0.0.1:4399',
     'telemetry › otlp › endpointhttp://127.0.0.1:4322http://127.0.0.1:4399',
   ]);
-});
-
-test('a certificate is changed on a page of its own, and a viewer sees the shared ones without changing them', async ({
-  hotline,
-}) => {
-  await hotline.hasCertificate('ours');
-  await hotline.as('admin');
-  await hotline.follow('Certificates');
-  await hotline.opens('ours');
-  await hotline.sees('Change ours');
-  await hotline.page.getByLabel('File of the certificate').fill('/etc/hotline/new.pem');
-  await hotline.press('Save');
-  await hotline.sees('Certificates');
-  await expect(hotline.row('ours')).toContainText('/etc/hotline/new.pem');
-  await hotline.leaves();
-
-  await hotline.as('viewer');
-  await hotline.follow('Certificates');
-  await expect(hotline.row('ours')).toContainText('/etc/hotline/ca-key.pem');
-  await expect(hotline.page.getByRole('link', { name: 'Add a certificate' })).toHaveCount(0);
-  await expect(hotline.page.getByRole('link', { name: 'ours' })).toHaveCount(0);
 });
 
 test('the config page names the places of settings without numbers, and its file keeps one line for each', async ({
@@ -607,7 +538,7 @@ test('a saved config opens and reviews with nothing changed, whatever way it was
     {},
     {
       listeners: { apps: { address: 'tcp://:8443', cert: 'ours', connect: {}, tls: { mode: 'sign' } } },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [{ otlp: { ...toSource.otlp, h2c: true, headers: {} } }],
       telemetry: { otlp: { endpoint: 'http://127.0.0.1:4322', h2c: true, compression: 'none' } },
       records: { transform: [{ labels: { a: '1' } }, { labels: { b: '2' } }] },
@@ -668,7 +599,7 @@ test('the last kind of record sent cannot be unticked, and read nothing keeps th
           transparent: { cert: 'ours', integration: shop, passthrough: ['a.example'] },
         },
       },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [toSource],
       telemetry: ownToSource,
     },
@@ -730,7 +661,7 @@ test('a label typed before comes back after it was read on the machine, and port
         apps: { address: 'tcp://:8080' },
         socks: { address: 'tcp://:1080', socks5: { cert: 'ours', ports: [] } },
       },
-      certs: { ours: { cert: '/ca.pem', key: '/ca-key.pem' } },
+      certs: { ours: { cert: { file: '/ca.pem' }, key: { file: '/ca-key.pem' } } },
       exporters: [toSource],
       telemetry: ownToSource,
       records: { transform: [{ labels: { 'service.name': 'shop' } }] },

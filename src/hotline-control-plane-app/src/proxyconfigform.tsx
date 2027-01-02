@@ -6,7 +6,7 @@ import {
   Refused,
   createProxyConfig,
   allProxies,
-  listCertificates,
+  listSecretStores,
   allIntegrations,
   listProxyConfigs,
   messageOf,
@@ -14,14 +14,17 @@ import {
 import { Link, go } from './address.tsx';
 import { draftKey, keepDraft, readDraft } from './draft.ts';
 import { useAction, useAsked } from './asking.ts';
-import { Card, Fold, Pairs, SettingField, Stage, countSet } from './fields.tsx';
+import { CertField, Certs } from './certfields.tsx';
+import type { CertBook } from './certfields.tsx';
+import type { Place as Spot } from './certs.ts';
+import { collectorAt, listenerAt, ownNumbers, signing, storesIn } from './certs.ts';
+import { Card, Fold, Pairs, SettingField, Stage, StoresHere, countSet } from './fields.tsx';
 import type { Option } from './fields.tsx';
 import { Field, Icon, Note, Path, Table, Title, focusHere } from './parts.tsx';
 import type { Place } from './place.ts';
-import type { Certificate, NewProxyConfig, ProxyConfig, Tags } from './read.ts';
+import type { NewProxyConfig, ProxyConfig, SecretStore, Tags } from './read.ts';
 import {
   WrongLine,
-  addressOf,
   differencesOf,
   hourlyKeyTypes,
   ingressOf,
@@ -34,9 +37,9 @@ import {
   ownMetrics,
   partOf,
   reachOf,
-  referenceOf,
   settingLinesOf,
   settingsIn,
+  titleOf,
   valueAt,
   withValue,
 } from './settings.ts';
@@ -115,8 +118,8 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     setDraft(undefined);
     keepDraft(key, undefined);
   };
-  const { answer: certificates = [], error: noCertificates } = useAsked(
-    useCallback(() => listCertificates(organization), [organization]),
+  const { answer: stores = [], error: noStores } = useAsked(
+    useCallback(() => listSecretStores(organization), [organization]),
     30,
   );
   const { answer: allOfThem = [] } = useAsked(
@@ -132,7 +135,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
 
   const review = (): void => {
     try {
-      const used = { ...lines, certificates: usedCertificates(lines, certificates) };
+      const used = { ...lines, secretStores: storesIn(lines, stores) };
       setReviewed({ name: name.trim(), tags: tagsIn(tags), ...settingsIn(used) });
       setWrong('');
     } catch (failure) {
@@ -141,10 +144,14 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
     }
   };
   const wrongTags = repeated(tags);
-  const certOptions: Option[] = [
-    ...certificates.map(({ id, name: label }) => ({ value: id, label })),
-    ...lines.certs.map(({ name: written }) => ({ value: written.trim(), label: written.trim() })),
-  ].filter(({ value }) => value !== '');
+  const change: CertBook['change'] = useCallback((next) => {
+    setLines((now) => ({ ...now, ...next(now) }));
+  }, []);
+  const changePart = (part: Partial<SettingLines>): void => {
+    change(() => part);
+  };
+  const [cameFrom, setCameFrom] = useState<CertBook['from']>();
+  const book: CertBook = { lines, stores, change, from: cameFrom, setFrom: setCameFrom };
   return (
     <>
       {reviewed !== undefined && (
@@ -152,7 +159,7 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
           place={place}
           before={before}
           now={reviewed}
-          certificates={certificates}
+          stores={stores}
           busy={busy}
           edit={() => {
             setReviewed(undefined);
@@ -172,98 +179,63 @@ export function ProxyConfigEditor({ place, before, back, save }: EditorProps): J
         />
       )}
       {/* The form stays while the review shows, hidden, so each field keeps what it was typed as. */}
-      <form
-        key={round}
-        hidden={reviewed !== undefined}
-        className="card"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (wrongTags === '') review();
-        }}
-      >
-        {error !== undefined && <Problems error={error} />}
-        {draft !== undefined && (
-          <Note kind="info">
-            <p>
-              {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
-              {before !== undefined &&
-                draft.version !== before.version &&
-                ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
-            </p>
-            <button type="button" onClick={throwAway}>
-              Throw the draft away
+      <StoresHere value={stores}>
+        <form
+          key={round}
+          hidden={reviewed !== undefined}
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (wrongTags === '') review();
+          }}
+        >
+          {error !== undefined && <Problems error={error} />}
+          {draft !== undefined && (
+            <Note kind="info">
+              <p>
+                {`Your draft from ${new Date(draft.at).toLocaleString()} is back. It stays in this browser until you send it.`}
+                {before !== undefined &&
+                  draft.version !== before.version &&
+                  ` It was started on version ${draft.version}, and version ${before.version} was saved since: the review shows what it changes in that one.`}
+              </p>
+              <button type="button" onClick={throwAway}>
+                Throw the draft away
+              </button>
+            </Note>
+          )}
+          {noStores !== undefined && <Note kind="failed">{messageOf(noStores)}</Note>}
+          <Field
+            label="Name"
+            hint="Such as prod, or prod checkout."
+            value={name}
+            maxLength={100}
+            required
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          <TagFields
+            legend="Which proxies get it?"
+            hint="Those that have all these tags. Without tags it is for every proxy that no other proxy config is for. When several are for one proxy, it gets the one with the most tags."
+            wrong={wrongTags}
+            lines={tags}
+            setLines={setTags}
+          />
+          <Listeners lines={lines} book={book} integrations={integrations} change={changePart} />
+          <Checks lines={lines} place={place} change={changePart} />
+          <Processing lines={lines} book={book} change={changePart} />
+          <Exporters lines={lines} book={book} change={changePart} />
+          <Certs book={book} place={place} />
+          {wrong !== '' && <Note kind="failed">{wrong}</Note>}
+          <div className="acts end">
+            <button type="submit" className="go">
+              Review
             </button>
-          </Note>
-        )}
-        {noCertificates !== undefined && <Note kind="failed">{messageOf(noCertificates)}</Note>}
-        <Field
-          label="Name"
-          hint="Such as prod, or prod checkout."
-          value={name}
-          maxLength={100}
-          required
-          onChange={(event) => {
-            setName(event.target.value);
-          }}
-        />
-        <TagFields
-          legend="Which proxies get it?"
-          hint="Those that have all these tags. Without tags it is for every proxy that no other proxy config is for. When several are for one proxy, it gets the one with the most tags."
-          wrong={wrongTags}
-          lines={tags}
-          setLines={setTags}
-        />
-        <Listeners
-          lines={lines}
-          certs={certOptions}
-          integrations={integrations}
-          change={(part) => {
-            setLines({ ...lines, ...part });
-          }}
-        />
-        <Checks
-          lines={lines}
-          place={place}
-          change={(part) => {
-            setLines({ ...lines, ...part });
-          }}
-        />
-        <Processing
-          lines={lines}
-          certs={certOptions}
-          change={(part) => {
-            setLines({ ...lines, ...part });
-          }}
-        />
-        <Exporters
-          lines={lines}
-          change={(part) => {
-            setLines({ ...lines, ...part });
-          }}
-        />
-        <Certs
-          lines={lines}
-          place={place}
-          change={(part) => {
-            setLines({ ...lines, ...part });
-          }}
-        />
-        {wrong !== '' && <Note kind="failed">{wrong}</Note>}
-        <div className="acts end">
-          <button type="submit" className="go">
-            Review
-          </button>
-        </div>
-      </form>
+          </div>
+        </form>
+      </StoresHere>
     </>
   );
-}
-
-// usedCertificates are the ids of the shared certificates that the listeners or the
-// signing name, wherever they name them.
-function usedCertificates(lines: SettingLines, certificates: readonly Certificate[]): string[] {
-  const written = JSON.stringify([lines.listeners, lines.ledger]);
-  return certificates.filter(({ id }) => written.includes(id)).map(({ id }) => id);
 }
 
 // contentOf leaves out what only a saved version has. A version saved before
@@ -279,12 +251,12 @@ export const contentOf = ({
   records,
   ledger,
   specChecks,
-  certificateIds,
+  secretStoreIds,
   ...saved
 }: Omit<NewProxyConfig, 'telemetry'> &
   Partial<Pick<NewProxyConfig, 'telemetry'>> &
-  Partial<Pick<ProxyConfig, 'certificates'>>): NewProxyConfig => {
-  const certificates = certificateIds ?? saved.certificates?.map(({ id }) => id) ?? [];
+  Partial<Pick<ProxyConfig, 'secretStores'>>): NewProxyConfig => {
+  const secretStores = secretStoreIds ?? saved.secretStores?.map(({ id }) => id) ?? [];
   return {
     name,
     tags,
@@ -295,7 +267,7 @@ export const contentOf = ({
     ...(records === undefined ? {} : { records }),
     ...(ledger === undefined ? {} : { ledger }),
     ...(specChecks === undefined ? {} : { specChecks }),
-    ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
+    ...(secretStores.length === 0 ? {} : { secretStoreIds: secretStores }),
   };
 };
 
@@ -331,27 +303,16 @@ const put =
     set(withValue(value, path, now, keep));
   };
 
-// titleOf says what an address is, as people say it, also when the proxy reads it on
-// its machine.
-function titleOf(address: unknown): string {
-  const reference = referenceOf(address);
-  if (reference !== undefined)
-    return reference.from === 'env'
-      ? `the address in the variable ${reference.where}`
-      : `the address in the file ${reference.where}`;
-  return typeof address === 'string' ? addressOf(address) : '';
-}
-
 const counted = (count: number, one: string, many: string): string =>
   count === 1 ? `1 ${one}` : `${count.toLocaleString()} ${many}`;
 
 interface ListenersProps extends StageProps {
-  certs: Option[];
+  book: CertBook;
   integrations: Option[];
 }
 
 // Listeners is stage 1: the ingresses, each a card of its kind (UX review, Q2).
-function Listeners({ lines, certs, integrations, change }: ListenersProps): JSX.Element {
+function Listeners({ lines, book, integrations, change }: ListenersProps): JSX.Element {
   const [adding, setAdding] = useState(false);
   const listeners = lines.listeners;
   return (
@@ -368,7 +329,7 @@ function Listeners({ lines, certs, integrations, change }: ListenersProps): JSX.
         <ListenerCard
           key={line.key}
           line={line}
-          certs={certs}
+          book={book}
           integrations={integrations}
           set={(value) => {
             change({ listeners: changed(listeners, line.key, { value }) });
@@ -414,13 +375,13 @@ const signs = 'Signs a certificate for each site the apps call. Apps must trust 
 
 function ListenerCard({
   line,
-  certs,
+  book,
   integrations,
   set,
   remove,
 }: {
   line: PartLine;
-  certs: Option[];
+  book: CertBook;
   integrations: Option[];
   set: (value: Values) => void;
   remove: () => void;
@@ -430,7 +391,7 @@ function ListenerCard({
   const part = partOf(kind);
   const at = (...path: string[]): unknown => valueAt(value, path);
   const to = (...path: string[]): ((now: unknown) => void) => put(value, set, path, 1);
-  const name = ingresses.find((each) => each.kind === kind)?.name ?? '';
+  const spot = listenerAt(line);
   const readsNothing = at('protocol') === 'tcp';
   const address = (
     <SettingField
@@ -447,12 +408,13 @@ function ListenerCard({
       change={to('address')}
     />
   );
-  const authority = (label: string): JSX.Element => (
-    <SettingField
-      label={label}
+  const authority = (
+    <CertField
+      book={book}
+      at={spot}
+      label="Certificate for signing"
       hint={signs}
-      expects="Expects the name of a certificate authority."
-      kind={{ is: 'choice', options: certs, byDefault: 'None' }}
+      signs
       value={at(part, 'cert')}
       change={to(part, 'cert')}
     />
@@ -518,31 +480,32 @@ function ListenerCard({
   // A certificate written for the whole listener holds for each of its parts.
   const listenerCert = 'cert' in value && (
     <div className="fields">
-      <SettingField
+      <CertField
+        book={book}
+        at={spot}
         label="Certificate for every part"
         hint="Written for the whole listener: each part that has none of its own uses it."
-        expects="Expects the name of a certificate."
-        kind={{ is: 'choice', options: certs, byDefault: 'None' }}
+        signs={kind !== 'https' || at('tls', 'mode') === 'sign'}
         value={at('cert')}
         change={to('cert')}
       />
     </div>
   );
   return (
-    <Card title={`${name} at ${titleOf(at('address'))}`} remove={remove}>
+    <Card id={spot.id} title={spot.title} remove={remove}>
       {listenerCert}
       {kind === 'plain' && <div className="fields">{address}</div>}
       {kind === 'https' && (
         <div className="fields">
           {address}
-          <HttpsFields value={value} certs={certs} to={to} />
+          <HttpsFields book={book} at={spot} value={value} to={to} />
         </div>
       )}
       {kind === 'tunnels' && (
         <>
           <div className="fields">
             {address}
-            {authority('Certificate for signing')}
+            {authority}
           </div>
           <label className="pick tick">
             <input
@@ -557,7 +520,7 @@ function ListenerCard({
           </label>
           {'tls' in value && (
             <div className="fields">
-              <HttpsFields value={value} certs={certs} to={to} />
+              <HttpsFields book={book} at={spot} value={value} to={to} />
             </div>
           )}
           <Fold set={countSet(at(part, 'passthrough'))}>{passthrough}</Fold>
@@ -568,7 +531,7 @@ function ListenerCard({
           <div className="fields">
             {address}
             {integration}
-            {!readsNothing && authority('Certificate for signing')}
+            {!readsNothing && authority}
           </div>
           <Fold set={countSet(at('protocol'), at(part, 'passthrough'), at(part, 'ech', 'relay'))}>
             {readNothing}
@@ -590,7 +553,7 @@ function ListenerCard({
         <>
           <div className="fields">
             {address}
-            {!readsNothing && authority('Certificate for signing')}
+            {!readsNothing && authority}
           </div>
           <Fold set={countSet(at('protocol'), at(part, 'ports'), at(part, 'passthrough'))}>
             {readNothing}
@@ -603,7 +566,7 @@ function ListenerCard({
         <>
           <div className="fields">
             {address}
-            {authority('Certificate for signing')}
+            {authority}
             {integration}
           </div>
           <Fold set={countSet(at(part, 'ports'), at(part, 'passthrough'))}>
@@ -618,24 +581,19 @@ function ListenerCard({
 
 // HttpsFields are those of calls that apps make with https to the proxy itself.
 function HttpsFields({
+  book,
+  at,
   value,
-  certs,
   to,
 }: {
+  book: CertBook;
+  at: Spot;
   value: Values;
-  certs: Option[];
   to: (...path: string[]) => (now: unknown) => void;
 }): JSX.Element {
+  const signsEach = valueAt(value, ['tls', 'mode']) === 'sign';
   return (
     <>
-      <SettingField
-        label="Certificate for https"
-        hint="The certificate apps see, or the authority that signs one for each name."
-        expects="Expects the name of a certificate."
-        kind={{ is: 'choice', options: certs, byDefault: 'None' }}
-        value={valueAt(value, ['tls', 'cert'])}
-        change={to('tls', 'cert')}
-      />
       <SettingField
         label="Apps are shown"
         hint=""
@@ -647,6 +605,15 @@ function HttpsFields({
         }}
         value={valueAt(value, ['tls', 'mode']) === 'serve' ? undefined : valueAt(value, ['tls', 'mode'])}
         change={to('tls', 'mode')}
+      />
+      <CertField
+        book={book}
+        at={at}
+        label="Certificate for https"
+        hint={signsEach ? 'The authority that signs one for each name.' : 'The certificate apps see.'}
+        signs={signsEach}
+        value={valueAt(value, ['tls', 'cert'])}
+        change={to('tls', 'cert')}
       />
     </>
   );
@@ -694,7 +661,7 @@ function Checks({ place, lines, change }: StageProps & { place: Place }): JSX.El
 }
 
 // Processing is stage 3: labels on every record, and how batches of records are signed.
-function Processing({ lines, certs, change }: StageProps & { certs: Option[] }): JSX.Element {
+function Processing({ lines, book, change }: StageProps & { book: CertBook }): JSX.Element {
   const { ledger } = lines;
   const to = (...path: string[]): ((now: unknown) => void) =>
     put(
@@ -707,7 +674,7 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
   return (
     <Stage
       legend="3. Processing and signing"
-      hint="Labels go on every record, trace and metric. Records are signed in batches, so that nobody can change them unseen."
+      hint="Labels go on every record, trace and metric. Records are signed in batches."
       status={{ done: true, says: 'Done' }}
     >
       <div className="item">
@@ -738,8 +705,15 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
             value={valueAt(ledger, ['batch', 'maxRecords'])}
             change={to('batch', 'maxRecords')}
           />
+        </div>
+      </div>
+      <Card id={signing.id} title={signing.title}>
+        <small className="soft">
+          The proxy makes a new key every hour and signs batches of records with it, so nobody can change them unseen.
+        </small>
+        <div className="fields">
           <SettingField
-            label="Key of each hour"
+            label="Kind of key"
             hint="The strongest first."
             expects="Expects a key type such as ml-dsa-87."
             kind={{
@@ -750,16 +724,18 @@ function Processing({ lines, certs, change }: StageProps & { certs: Option[] }):
             value={valueAt(ledger, ['signing', 'hourlyKeyType'])}
             change={to('signing', 'hourlyKeyType')}
           />
-          <SettingField
-            label="Signed under"
-            hint="A certificate authority that whoever checks the records trusts."
-            expects="Expects the name of a certificate authority."
-            kind={{ is: 'choice', options: certs, byDefault: 'Nothing: each batch signs itself' }}
+          <CertField
+            book={book}
+            at={signing}
+            label="Certificate that vouches for the key"
+            hint="Shows whoever checks the records that the key is yours. They must trust it."
+            signs
+            none="None: nobody vouches for the key"
             value={valueAt(ledger, ['signing', 'cert'])}
             change={to('signing', 'cert')}
           />
         </div>
-      </div>
+      </Card>
     </Stage>
   );
 }
@@ -771,7 +747,7 @@ const signals: readonly Option[] = [
 ];
 
 // Exporters is stage 4: the OpenTelemetry collectors, each a card titled by its address.
-function Exporters({ lines, change }: StageProps): JSX.Element {
+function Exporters({ lines, book, change }: StageProps & { book: CertBook }): JSX.Element {
   const { exporters, telemetry } = lines;
   const ticked = exporters.some(({ sendsTelemetry }) => sendsTelemetry);
   const elsewhere = valueAt(telemetry, ['otlp', 'endpoint']);
@@ -795,10 +771,7 @@ function Exporters({ lines, change }: StageProps): JSX.Element {
         </Note>
       )}
       {!ticked && (Object.keys(telemetry).length > 0 || lines.resource.length > 0) && (
-        <fieldset className="item" aria-label="The proxy's own health numbers">
-          <div className="title">
-            <h3>The proxy&apos;s own health numbers</h3>
-          </div>
+        <Card id={ownNumbers.id} title={ownNumbers.title}>
           <div className="fields">
             <SettingField
               label="Health numbers every"
@@ -815,7 +788,7 @@ function Exporters({ lines, change }: StageProps): JSX.Element {
             />
             <OwnNumbers lines={lines} change={change} />
           </div>
-        </fieldset>
+        </Card>
       )}
       {exporters.length === 0 && <p className="soft">Nowhere yet: add the collector of the observability source.</p>}
       {exporters.map((line) => (
@@ -823,6 +796,7 @@ function Exporters({ lines, change }: StageProps): JSX.Element {
           key={line.key}
           line={line}
           lines={lines}
+          book={book}
           change={change}
           remove={() => {
             change({ exporters: exporters.filter(({ key }) => key !== line.key) });
@@ -846,9 +820,10 @@ function Exporters({ lines, change }: StageProps): JSX.Element {
 function Collector({
   line,
   lines,
+  book,
   change,
   remove,
-}: StageProps & { line: ExporterLine; remove: () => void }): JSX.Element {
+}: StageProps & { line: ExporterLine; book: CertBook; remove: () => void }): JSX.Element {
   const { value } = line;
   const set = (part: Partial<ExporterLine>): void => {
     change({ exporters: changed(lines.exporters, line.key, part) });
@@ -871,18 +846,9 @@ function Collector({
       ['otlp', ...path],
     );
   const disabled = valueAt(lines.telemetry, ['disable']);
-  const address = titleOf(at('endpoint'));
+  const spot = collectorAt(line);
   return (
-    <Card
-      title={
-        address === ''
-          ? 'A new collector'
-          : referenceOf(at('endpoint')) === undefined
-            ? address
-            : `Collector at ${address}`
-      }
-      remove={remove}
-    >
+    <Card id={spot.id} title={spot.title} remove={remove}>
       <label className="pick tick sends-own">
         <input
           type="radio"
@@ -946,10 +912,19 @@ function Collector({
           value={at('queueDisk')}
           change={to('queueDisk')}
         />
+        <CertField
+          book={book}
+          at={spot}
+          label="Certificate shown to the collector"
+          hint="Only when the collector asks who is calling."
+          signs={false}
+          value={at('tls', 'cert')}
+          change={to('tls', 'cert')}
+        />
       </div>
       <Fold
         set={countSet(
-          at('tls'),
+          at('tls', 'ca'),
           at('signals'),
           at('compression'),
           at('h2c'),
@@ -996,64 +971,14 @@ function Collector({
           change={to('queueSize')}
         />
         <h4>Security</h4>
-        <label className="pick tick">
-          <input
-            type="checkbox"
-            checked={'tls' in value}
-            onChange={(event) => {
-              const { tls: _tls, ...rest } = value;
-              set({ value: event.target.checked ? { ...value, tls: {} } : rest });
-            }}
-          />
-          Uses TLS files of its own
-        </label>
-        {'tls' in value && (
-          <>
-            <SettingField
-              label="Certificate authority file"
-              hint="To trust the collector's certificate."
-              expects="Expects the path of a file."
-              kind={{ is: 'text', example: '/etc/hotline/collector-ca.pem' }}
-              value={at('tls', 'ca')}
-              change={put(
-                value,
-                (now) => {
-                  set({ value: now });
-                },
-                ['tls', 'ca'],
-                1,
-              )}
-            />
-            <SettingField
-              label="Client certificate file"
-              expects="Expects the path of a file."
-              kind={{ is: 'text', example: '/etc/hotline/client.pem' }}
-              value={at('tls', 'cert')}
-              change={put(
-                value,
-                (now) => {
-                  set({ value: now });
-                },
-                ['tls', 'cert'],
-                1,
-              )}
-            />
-            <SettingField
-              label="Its key file"
-              expects="Expects the path of a file."
-              kind={{ is: 'text', example: '/etc/hotline/client-key.pem' }}
-              value={at('tls', 'key')}
-              change={put(
-                value,
-                (now) => {
-                  set({ value: now });
-                },
-                ['tls', 'key'],
-                1,
-              )}
-            />
-          </>
-        )}
+        <SettingField
+          label="Certificate authority file"
+          hint="To trust the collector's certificate."
+          expects="Expects the path of a file."
+          kind={{ is: 'text', example: '/etc/hotline/collector-ca.pem' }}
+          value={at('tls', 'ca')}
+          change={to('tls', 'ca')}
+        />
         <h4>Timing</h4>
         <SettingField
           label="Records go every"
@@ -1113,105 +1038,20 @@ function Collector({
   );
 }
 
-// Certs are the certificates written in the config itself, at the end of the form
-// behind a quiet link, as shared certificates have their own page.
-function Certs({ place, lines, change }: StageProps & { place: Place }): JSX.Element {
-  const { certs } = lines;
-  return (
-    <details className="written">
-      <summary>{`Certificates written in this config (${certs.length.toLocaleString()})`}</summary>
-      <small className="soft">
-        Certificates are shared by proxy configs: add or change them on the page{' '}
-        <Link to={place.of('certificates')}>Certificates</Link>. These are written in this config only. The files stay
-        on the machine of the proxy; here is only where it finds them.
-      </small>
-      {certs.map((line) => {
-        const set = (part: Partial<PartLine>): void => {
-          change({ certs: changed(certs, line.key, part) });
-        };
-        const to = (name: string): ((now: unknown) => void) =>
-          put(
-            line.value,
-            (value) => {
-              set({ value });
-            },
-            [name],
-          );
-        return (
-          <Card
-            key={line.key}
-            title={`Certificate ${line.name}`}
-            remove={() => {
-              change({ certs: certs.filter(({ key }) => key !== line.key) });
-            }}
-          >
-            <div className="fields">
-              <Field
-                label="Name"
-                value={line.name}
-                placeholder="our-authority"
-                required
-                onChange={(event) => {
-                  set({ name: event.target.value });
-                }}
-              />
-              <SettingField
-                label="File of the certificate"
-                expects="Expects the path of a file."
-                kind={{ is: 'text', example: '/etc/hotline/ca.pem' }}
-                value={line.value['cert']}
-                required
-                change={to('cert')}
-              />
-              <SettingField
-                label="File of its key"
-                expects="Expects the path of a file."
-                kind={{ is: 'text', example: '/etc/hotline/ca-key.pem' }}
-                value={line.value['key']}
-                required
-                change={to('key')}
-              />
-            </div>
-          </Card>
-        );
-      })}
-      <div>
-        <button
-          type="button"
-          onClick={() => {
-            change({ certs: [...certs, { key: nextKey(certs), name: '', value: {} }] });
-          }}
-        >
-          Add a certificate
-        </button>
-      </div>
-    </details>
-  );
-}
-
 interface ReviewProps {
   place: Place;
   before: ProxyConfig | undefined;
   now: NewProxyConfig;
-  certificates: readonly Certificate[];
+  stores: readonly SecretStore[];
   busy: boolean;
   edit: () => void;
   send: () => void;
 }
 
-function Review({ place, before, now, certificates, busy, edit, send }: ReviewProps): JSX.Element {
-  // The review tells the shared ones by their names, as they are now.
-  const withCopies = {
-    ...now,
-    certificates: certificates.filter(({ id }) => now.certificateIds?.includes(id) ?? false),
-  };
-  // A listener and the signing name a certificate by its id: people know its name.
-  const names = new Map([...(before?.certificates ?? []), ...certificates].map(({ id, name }) => [id, name]));
-  const named = (value: string | undefined): string | undefined =>
-    value === undefined ? undefined : (names.get(value) ?? value);
-  const differences = differencesOf(before, withCopies)
-    .map(({ key, names: where, before: was, now: is }) => ({ key, names: where, before: named(was), now: named(is) }))
-    .filter((each) => each.before !== each.now);
+function Review({ place, before, now, stores, busy, edit, send }: ReviewProps): JSX.Element {
+  // The review tells the secret stores by their names, as they are now.
+  const secretStores = stores.filter(({ id }) => now.secretStoreIds?.includes(id) ?? false);
+  const differences = differencesOf(before, { ...now, secretStores });
   return (
     <div className="card" tabIndex={-1} ref={focusHere}>
       <h2>{before === undefined ? 'What proxies get' : 'What changes'}</h2>

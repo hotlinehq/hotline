@@ -131,7 +131,7 @@ POST /api/v1/proxy-configs
 {
   "name": "prod",
   "tags": { "env": "prod" },
-  "certs": { "ours": { "cert": "/etc/hotline/ca.pem", "key": "/etc/hotline/ca-key.pem" } },
+  "certs": { "ours": { "cert": { "file": "/etc/hotline/ca.pem" }, "key": { "file": "/etc/hotline/ca-key.pem" } } },
   "listeners": { "apps": { "address": "tcp://:8080", "connect": { "cert": "ours" } } },
   "exporters": [{ "otlp": {
     "endpoint": "https://collector.acme.example:4318",
@@ -142,7 +142,11 @@ POST /api/v1/proxy-configs
 }
 ```
 
-`listeners`, `certs` and `exporters` are written as in [a proxy's own config file](../../README.md). The files and the variables are those on the machine of the proxy. Nothing secret is in a proxy config, so the value of a header is always `{ "env": "NAME" }` or `{ "file": "PATH" }`.
+`listeners`, `certs` and `exporters` are written as in [a proxy's own config file](../../README.md). The files and the variables are those on the machine of the proxy. Nothing secret is in a proxy config, so the value of a header is always `{ "env": "NAME" }`, `{ "file": "PATH" }` or a place in a secret store.
+
+### Secret stores
+
+A secret store is a service, such as OpenBao, that proxies log in to themselves for secrets and certificates. An admin adds one on the page Secret stores, or a program with an API key that may do `secret-stores:write` with `POST /api/v1/secret-stores`. A proxy config names it by its id, as `{ "secretStore": "<id>", "path": "secret/hotline/otlp", "field": "token" }`, and lists it in `secretStoreIds`. A change to a store goes to every proxy config that uses it at once. The control plane keeps its address and how to log in, never a secret, and never talks to it. What each setting means and how to set up OpenBao: [secret stores](../../docs/proxy-secret-stores.md).
 
 - **Who gets it.** Every proxy that has all its `tags`, within seconds. When several are for one proxy, it gets the one with the most tags. Two that one proxy could get, with as many tags, are refused. Without `tags` it is for every proxy that no other one is for.
 - **Apis are not in it.** A proxy also gets the apis that its integrations use, each with its version of a spec.

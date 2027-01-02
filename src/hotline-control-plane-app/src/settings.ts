@@ -2,10 +2,10 @@
 import type { NewProxyConfig, Proxy, ProxyConfig, Tags } from './read.ts';
 
 // A version saved before a telemetry section was needed has none. A saved one
-// has copies of the certificates it uses; one to save names them by their ids.
+// has copies of the secret stores it uses; one to save names them by their ids.
 type Settings = Pick<NewProxyConfig, 'listeners' | 'certs' | 'exporters'> &
-  Partial<Pick<NewProxyConfig, 'telemetry' | 'records' | 'ledger' | 'specChecks' | 'certificateIds'>> &
-  Partial<Pick<ProxyConfig, 'certificates'>>;
+  Partial<Pick<NewProxyConfig, 'telemetry' | 'records' | 'ledger' | 'specChecks' | 'secretStoreIds'>> &
+  Partial<Pick<ProxyConfig, 'secretStores'>>;
 export type Values = Record<string, unknown>;
 
 // The form keeps each part of a config as the config file writes it, and each field
@@ -42,13 +42,13 @@ export interface ExporterLine {
 
 export interface SettingLines {
   listeners: PartLine[];
-  // certs are those written in the config itself.
+  // certs are the certificates, each read from somewhere or issued by a secret store.
   certs: PartLine[];
   // exporters are the OpenTelemetry collectors that get the records, each written
   // in the config (Peter, 2026-12-31: shared OTel storages went).
   exporters: ExporterLine[];
-  // certificates are the ids of the shared ones it uses.
-  certificates: string[];
+  // secretStores are the ids of those it uses.
+  secretStores: string[];
   // telemetry is the telemetry section, but the connection that the ticked
   // collector gives it and its resource.
   telemetry: Values;
@@ -66,25 +66,55 @@ export const nextKey = (lines: readonly { key: number }[]): number => Math.max(-
 export const isValues = (value: unknown): value is Values =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-// Reference is a setting the proxy reads on its machine: { env: NAME } reads a
-// variable, { file: path } a file (Peter, 2026-12-20). Any setting may be one (Q3).
-// The form reads it as where it comes from and what it names, so that a field asks
-// one thing, not which of two keys a value has.
-export interface Reference {
+// Reference is a setting the proxy reads from elsewhere: { env: NAME } reads a
+// variable on its machine, { file: path } a file there (Peter, 2026-12-20), and
+// { secretStore: id, path: path, field: name } a secret store (Peter, 2027-01-01).
+// Any setting may be one (Q3). The form reads it as where it comes from and what it
+// names, so that a field asks one thing, not which keys a value has.
+export interface OnMachine {
   from: 'env' | 'file';
   where: string;
 }
 
+export interface InStore {
+  from: 'secretStore';
+  store: string;
+  path: string;
+  field: string;
+}
+
+export type Reference = OnMachine | InStore;
+
 export function referenceOf(value: unknown): Reference | undefined {
   if (!isValues(value)) return undefined;
   const entries = Object.entries(value);
+  const { secretStore: store, path, field } = value;
+  if (entries.length === 3 && typeof store === 'string' && typeof path === 'string' && typeof field === 'string')
+    return { from: 'secretStore', store, path, field };
   if (entries.length !== 1) return undefined;
   const [[from, where] = ['', '']] = entries;
   if ((from !== 'env' && from !== 'file') || typeof where !== 'string') return undefined;
   return { from, where };
 }
 
-export const referenceTo = ({ from, where }: Reference): Values => ({ [from]: where });
+export const referenceTo = (to: Reference): Values =>
+  to.from === 'secretStore' ? { secretStore: to.store, path: to.path, field: to.field } : { [to.from]: to.where };
+
+// movedTo is a reference that reads from somewhere else: a name or path of the
+// proxy's machine stays as it was typed, and one in a store starts empty.
+export function movedTo(from: Reference['from'], before: Reference | undefined, store: string): Reference {
+  if (from === 'secretStore') return { from, store, path: '', field: '' };
+  return { from, where: before === undefined || before.from === 'secretStore' ? '' : before.where };
+}
+
+// titleOf says what an address is, as people say it, also when the proxy reads it from
+// elsewhere.
+export function titleOf(address: unknown): string {
+  const reference = referenceOf(address);
+  if (reference === undefined) return typeof address === 'string' ? addressOf(address) : '';
+  if (reference.from === 'secretStore') return `the address at ${reference.path} in a secret store`;
+  return `the address in the ${reference.from === 'env' ? 'variable' : 'file'} ${reference.where}`;
+}
 
 // valueAt is what stands at a path of keys, undefined where nothing does.
 export function valueAt(values: unknown, path: readonly string[]): unknown {
@@ -186,7 +216,7 @@ export const newSettings: SettingLines = {
   listeners: [{ key: 0, name: 'tunnels', value: { address: 'tcp://:8080', connect: {} } }],
   certs: [],
   exporters: [],
-  certificates: [],
+  secretStores: [],
   telemetry: {},
   resource: [],
   labels: [],
@@ -245,7 +275,7 @@ export function settingLinesOf({
   records = {},
   ledger = {},
   specChecks = {},
-  certificates = [],
+  secretStores = [],
 }: Settings): SettingLines {
   const lines = exporters.map((exporter, key): ExporterLine => {
     const otlp = isValues(exporter['otlp']) ? exporter['otlp'] : {};
@@ -257,7 +287,7 @@ export function settingLinesOf({
   return {
     listeners: partsOf(listeners),
     certs: partsOf(certs),
-    certificates: certificates.map(({ id }) => id),
+    secretStores: secretStores.map(({ id }) => id),
     ...telemetryLinesOf(lines, telemetry),
     labels: pairsOf(labelsOf(records)),
     records,
@@ -349,7 +379,7 @@ export function settingsIn({
   listeners,
   certs,
   exporters,
-  certificates,
+  secretStores,
   telemetry,
   resource,
   labels,
@@ -371,7 +401,7 @@ export function settingsIn({
     listeners: named(listeners, 'listeners', ({ value }) => value),
     ...(certs.length === 0 ? {} : { certs: named(certs, 'certificates', ({ value }) => value) }),
     exporters: collectors,
-    ...(certificates.length === 0 ? {} : { certificateIds: certificates }),
+    ...(secretStores.length === 0 ? {} : { secretStoreIds: secretStores }),
     telemetry: telemetryIn(exporters, collectors, telemetry, resource),
     ...(Object.keys(recordsNow).length === 0 ? {} : { records: recordsNow }),
     ...(Object.keys(ledger).length === 0 ? {} : { ledger }),
@@ -434,9 +464,9 @@ export function addressOf(endpoint: string): string {
 }
 
 // A Setting is one single value of a config. names say where it is, as people read
-// it: from its section down, an item of a list by what it is and a shared part by its
+// it: from its section down, an item of a list by what it is and a secret store by its
 // name. The key of the map that holds it says it in what stays when those change: a
-// shared part by its id, and an item of a list as keysOf gives it, by its name unless
+// secret store by its id, and an item of a list as keysOf gives it, by its name unless
 // differencesOf pairs it with an older one.
 export interface Setting {
   names: string[];
@@ -463,17 +493,20 @@ export function placesOf(
     records = {},
     ledger = {},
     specChecks = {},
-    certificates = [],
+    secretStores = [],
   } = content;
   const places = new Map<string, Setting>([[JSON.stringify(['name']), { names: ['name'], value: name }]]);
   const add = (keys: string[], names: string[], value: unknown): void => {
-    // What the proxy reads on its machine is one setting, as the form shows it.
+    // What the proxy reads from elsewhere is one setting, as the form shows it.
     // A map whose keys people pick, such as tags, is never one: a tag may be named env.
     const reference = freeNames.has(keys.at(-1) ?? '') ? undefined : referenceOf(value);
     if (reference !== undefined) {
       places.set(JSON.stringify(keys), {
         names,
-        value: `${reference.from === 'env' ? 'variable' : 'file'} ${reference.where}`,
+        value:
+          reference.from === 'secretStore'
+            ? `secret store ${reference.store}, ${reference.path}, field ${reference.field}`
+            : `${reference.from === 'env' ? 'variable' : 'file'} ${reference.where}`,
       });
       return;
     }
@@ -498,10 +531,14 @@ export function placesOf(
     specChecks,
   }))
     if (Object.keys(value).length > 0) add([section], [section], value);
-  // Certificates are told by their names, as people know them.
-  for (const part of certificates) add(['certificates', part.id], ['certificates', part.name], part.settings);
+  // Secret stores are told by their names, as people know them.
+  for (const store of secretStores) add(['secretStores', store.id], ['secretStores', store.name], store.settings);
   return places;
 }
+
+// withNames says the secret stores in a text by their names, as people know them.
+export const withNames = (text: string, stores: readonly { id: string; name: string }[]): string =>
+  stores.reduce((said, { id, name }) => said.replaceAll(id, name), text);
 
 // written is a single value as people read it: a part with no settings, such as the
 // kind of a listener, is on.
@@ -522,7 +559,8 @@ export interface Difference {
 }
 
 // differencesOf compares two versions. Without an older one all is new. A setting is
-// told by its names in the newer version, where it still is.
+// told by its names in the newer version, where it still is, and a secret store by the
+// name it has there, so that a new name of a store is no change of what names it.
 export function differencesOf(before: Content | undefined, now: Content): Difference[] {
   const lists = new Map<string, string[]>();
   const old = before === undefined ? new Map<string, Setting>() : placesOf(before, undefined, lists);
@@ -531,14 +569,17 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
     'name',
     'tags',
     'listeners',
-    'certificates',
     'certs',
+    'secretStores',
     'records',
     'ledger',
     'exporters',
     'telemetry',
     'specChecks',
   ];
+  const stores = [...(now.secretStores ?? []), ...(before?.secretStores ?? [])];
+  const said = (value: string | undefined): string | undefined =>
+    value === undefined ? undefined : withNames(value, stores);
   // The first name of a setting is its section.
   const sectionOf = (key: string): number => parts.indexOf((latest.get(key) ?? old.get(key))?.names[0] ?? '');
   return [...new Set([...latest.keys(), ...old.keys()])]
@@ -547,7 +588,8 @@ export function differencesOf(before: Content | undefined, now: Content): Differ
       const [was, is] = [old.get(key), latest.get(key)];
       return { key, names: is?.names ?? was?.names ?? [], before: was?.value, now: is?.value };
     })
-    .filter((each) => each.before !== each.now);
+    .filter((each) => each.before !== each.now)
+    .map(({ key, names, before: was, now: is }) => ({ key, names, before: said(was), now: said(is) }));
 }
 
 // pairedKeys are the keys of the items of a list, named so now, next to the older keys

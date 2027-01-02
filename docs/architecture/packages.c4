@@ -159,6 +159,14 @@ model {
     }
   }
 
+  extend hotline.proxy.openbao {
+    openbao = package 'openbao' {
+      #network
+      description 'The adapter to OpenBao, a secret store'
+      metadata { path 'internal/openbao' }
+    }
+  }
+
   extend hotline.proxy.exporters {
     export = package 'export' {
       #export
@@ -579,6 +587,7 @@ model {
   hotline.proxy.proxy -[imports]-> hotline.proxy.ledger.notary
   hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.onetime
   hotline.proxy.proxy -[imports]-> hotline.proxy.helpers.panics
+  hotline.proxy.proxy -[imports]-> hotline.proxy.openbao.openbao
   hotline.proxy.proxy -[imports]-> hotline.proxy.probes.probe
   hotline.proxy.proxy -[imports]-> hotline.proxy.recorder.record
   hotline.proxy.proxy -[imports]-> hotline.proxy.checker.santhosh

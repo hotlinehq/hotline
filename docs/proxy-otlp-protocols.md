@@ -21,8 +21,7 @@ exporters:
         X-Tenant: shop-a
       tls:
         ca: /etc/hotline/otlp/ca.crt
-        cert: /etc/hotline/otlp/client.crt
-        key: /etc/hotline/otlp/client.key
+        cert: collector    # a name in certs
       compression: none
 ```
 
@@ -30,8 +29,8 @@ exporters:
 
 1. **Only HTTP, as protobuf** (a compact binary format). There is no `protocol` setting since 2026-11-08: gRPC was removed (decision 16), and an old config that still sets `protocol` gets a warning and the field is ignored. JSON over HTTP is not offered: every collector that takes HTTP takes protobuf.
 2. **Endpoints** are URLs with `http://` or `https://`; anything else is refused. The proxy adds `/v1/logs` and `/v1/traces` after its path (`/v1/metrics` for the `telemetry` section), so `/otlp` sends to `/otlp/v1/logs`. A user name or password in the URL, or a query, is refused: login goes in `headers`.
-3. **TLS follows the scheme**: `https://` means TLS, checked against the system's certificate authorities, the `--trust-file` and `tls.ca`. `tls.cert` with `tls.key` is a client certificate for mutual TLS (both sides show a certificate). `tls` on a plain endpoint is refused.
-4. **Login headers.** A value is written out, or read from `{ file: path }` (preferred; a line break at the end is dropped) or `{ env: NAME }`. A secret value never reaches a log line or a config message. Files are read once at start.
+3. **TLS follows the scheme**: `https://` means TLS, checked against the system's certificate authorities, the `--trust-file` and `tls.ca`. `tls.cert` names a certificate and key in `certs`, a client certificate for mutual TLS (both sides show a certificate); until 2027-01-02 it was a path, next to `tls.key`. `tls` on a plain endpoint is refused.
+4. **Login headers.** A value is written out, or read from `{ file: path }` (preferred; a line break at the end is dropped), `{ env: NAME }` or a [secret store](proxy-secret-stores.md). A secret value never reaches a log line or a config message. Files are read once at start.
 5. **Compression** is gzip unless `compression: none`: records are wordy and hosted collectors charge by the byte.
 6. **Retries.** A busy collector (HTTP `429`, `502`, `503`, `504`, or a lost connection) is tried again within the send's 10 seconds: after about a second at first, then at most every 5 seconds, honoring `Retry-After`. The library's own default waited 5 seconds first, which left room for one retry only. Any other refusal loses the batch.
 7. **Lost batches are logged** like a full queue: a warning line with the endpoint, the count and the error, at most once a minute per exporter and always at shutdown. Before, a refused batch was lost without a word.

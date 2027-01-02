@@ -92,7 +92,7 @@ func transparentSteps(sc *godog.ScenarioContext, sut *transparentSUT) {
 		sut.certs.rememberReplacement(second)
 		sut.proxy.writeFile("ca/other-cert.pem", authorityCertPEM(second))
 		sut.proxy.writeFile("ca/other-key.pem", authorityKeyPEM(second))
-		sut.certs.add("  other: { cert: ./ca/other-cert.pem, key: ./ca/other-key.pem }\n")
+		sut.certs.add("  other: { cert: { file: ./ca/other-cert.pem }, key: { file: ./ca/other-key.pem } }\n")
 		sut.setting = &transparentConf{authority: "other"}
 		sut.app.tunnelRoots.AddCert(second.cert)
 		return nil

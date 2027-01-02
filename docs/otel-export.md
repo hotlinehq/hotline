@@ -17,7 +17,7 @@ An exporter's `signals` picks which of the three it gets: `logs`, `traces` and `
 | What | Today |
 |---|---|
 | Protocol | OTLP over HTTP as protobuf, to `/v1/logs`, `/v1/traces` and `/v1/metrics`. No gRPC since 2026-11-08. Over TLS, HTTP/2 when the collector offers it; to a plain endpoint, HTTP/1.1, or HTTP/2 with `h2c: true`. The proxy writes records, spans and call metrics as OTLP itself. Detail: [proxy-otlp-protocols.md](proxy-otlp-protocols.md). |
-| Connection to the collector | Plain, or TLS with an `https://` endpoint, with `tls.ca` and a client certificate if needed. Login headers from `headers`. |
+| Connection to the collector | Plain, or TLS with an `https://` endpoint, with `tls.ca` and a client certificate if needed, `tls.cert`, a name in `certs`. Login headers from `headers`. |
 | Compression | gzip, unless `compression: none`; records and spans at gzip's fastest level. |
 | Exporters | Every entry under `exporters` gets the same records, spans and call metrics, with the same resource labels, unless its `signals` leave some out. Each has its own queue, so one that is down never holds up the others or the calls. An exporter without `logs` gets no ledger batch records either. |
 | How often | Records every 15 seconds (`logInterval`) and spans every 15 seconds (`traceInterval`), each set per exporter. Both also go sooner once 512 are waiting. Call metrics once a minute (`metricInterval`), as running totals unless `temporality: delta`, and once more at shutdown. |

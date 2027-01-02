@@ -42,6 +42,7 @@ var _ = Describe("Every config setting", func() {
 func shownBy() []settingShown {
 	return []settingShown{
 		{"Listeners", "A listener that takes TLS from now on is used at once"},
+		{"SecretStores", "A store named in a new config while it is down is used once it is back"},
 		{"Certs", "A changed referenced file is noticed, but keeps the version"},
 		{"Exporters", "An exporter that is added does not need a restart"},
 		{"FileExporters", "A file exporter that is added gets the next calls"},

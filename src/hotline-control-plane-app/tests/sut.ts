@@ -72,6 +72,11 @@ const plainSettings = {
   telemetry: ownToSource,
 };
 
+// openBao is a secret store that proxies log in to as their pods.
+const openBao = {
+  openbao: { address: 'https://bao.acme.example:8200', login: { kubernetes: { role: 'hotline-proxy' } } },
+};
+
 export class Hotline {
   readonly page: Page;
   readonly name = `Org ${randomUUID().slice(0, 8)}`;
@@ -315,20 +320,38 @@ export class Hotline {
     await this.page.getByRole('radio', { name: "Also gets the proxy's own health numbers" }).last().check();
   }
 
-  // hasCertificate saves a certificate that proxy configs can share, and gives its id.
-  async hasCertificate(name: string): Promise<string> {
-    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
-    return textAt(await this.call('/api/v1/certificates', { name, settings }), 'id');
+  // hasSecretStore saves a secret store that proxy configs can use, and gives its id.
+  async hasSecretStore(name: string, settings: object = openBao): Promise<string> {
+    return textAt(await this.call('/api/v1/secret-stores', { name, settings }), 'id');
   }
 
-  // changesCertificate gives a certificate another name, as another admin does.
-  async changesCertificate(id: string, name: string): Promise<void> {
-    const settings = { cert: '/etc/hotline/ca.pem', key: '/etc/hotline/ca-key.pem' };
-    const changed = await this.api.put(`/api/v1/certificates/${id}`, {
-      data: { name, settings, version: 1 },
+  // secretStoreSettings are the settings a secret store has now.
+  async secretStoreSettings(id: string): Promise<unknown> {
+    const store = await this.api.get(`/api/v1/secret-stores/${id}`, { headers: this.headers() });
+    const answer: unknown = await store.json();
+    return typeof answer === 'object' && answer !== null && 'settings' in answer ? answer.settings : undefined;
+  }
+
+  // changesSecretStore gives a secret store another name, as another admin does.
+  async changesSecretStore(id: string, name: string): Promise<void> {
+    const changed = await this.api.put(`/api/v1/secret-stores/${id}`, {
+      data: { name, settings: openBao, version: 1 },
       headers: this.headers(),
     });
     expect(changed.ok(), await changed.text()).toBe(true);
+  }
+
+  // card is the part of a form with a title.
+  card(title: string): Locator {
+    return this.page.getByRole('group', { name: title, exact: true });
+  }
+
+  // fillsCertificate says which files a certificate of the form is read from.
+  async fillsCertificate(name: string): Promise<void> {
+    // A new card takes the focus as it opens, also from a field being filled.
+    await expect(this.card(name).getByLabel('Name')).toBeFocused();
+    await this.card(name).getByLabel('File of the certificate').fill('/etc/hotline/ca.pem');
+    await this.card(name).getByLabel('File of its key').fill('/etc/hotline/ca-key.pem');
   }
 
   // changesProxyConfig gives one another name, as another admin does.

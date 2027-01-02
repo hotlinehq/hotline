@@ -203,32 +203,55 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 
 // watchServer keeps the config up to date until a stop signal comes, and
 // gives that signal: each config the server sends is used and replied
-// to, and a change to the proxy's own files, such as a renewed key, is
-// loaded and its result told in the health report.
+// to, and a change to the proxy's own files or in a secret store, such as
+// a renewed key, is loaded and its result told in the health report.
 func watchServer(p *proxy.Proxy, agent *opamp.Agent, configs <-chan sent, signals, reloads <-chan os.Signal) os.Signal {
 	check := time.NewTicker(checkEvery)
 	defer check.Stop()
+	// waiting is the last config sent, while it cannot be used. What it
+	// needs, such as a secret store that is down or a secret not yet in one,
+	// may be there later. refused is why it could not, as last reported.
+	var waiting *sent
+	refused := ""
+	use := func(s sent) {
+		err := s.err
+		if err == nil {
+			err = p.Use(s.cfg.Files, s.cfg.Path)
+		}
+		waiting = nil
+		if err != nil && s.err == nil {
+			waiting = &s
+		}
+		switch {
+		case err == nil:
+			agent.Applied(s.cfg.Hash, p.ConfigVersion())
+			// It read the proxy's own files too, and they loaded.
+			agent.Health(nil)
+		case err.Error() != refused:
+			refused = err.Error()
+			agent.Failed(s.cfg.Hash, err)
+		}
+	}
 	for {
 		select {
 		case sig := <-signals:
 			return sig
 		case s := <-configs:
-			err := s.err
-			if err == nil {
-				err = p.Use(s.cfg.Files, s.cfg.Path)
-			}
-			if err != nil {
-				agent.Failed(s.cfg.Hash, err)
-				continue
-			}
-			agent.Applied(s.cfg.Hash, p.ConfigVersion())
-			// It read the proxy's own files too, and they loaded.
-			agent.Health(nil)
+			refused = ""
+			use(s)
 		case <-reloads:
 			agent.Health(p.Reload())
+			if waiting != nil {
+				use(*waiting)
+			}
 		case <-check.C:
-			if reloaded, err := p.CheckFiles(); reloaded {
+			reloaded, err := p.CheckForChanges()
+			if reloaded {
 				agent.Health(err)
+			}
+			// A store that is back makes the check reload.
+			if reloaded && waiting != nil {
+				use(*waiting)
 			}
 		}
 	}

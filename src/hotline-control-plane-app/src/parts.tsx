@@ -16,7 +16,7 @@ const drawings = {
   spec: 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h5',
   login: 'M10 4h9v16h-9M3 12h11M10 8l4 4-4 4',
   source: 'M4 4v16h16M8 15l3-4 3 3 5-6',
-  certificate: 'M4 4h16v11H4zM8 8h8M8 11h5M14 15v6l2.5-1.5L19 21v-6',
+  store: 'M4 4h16v15H4zM7 19v2M17 19v2M15 11.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM12 8.5v-1M12 15.5v-1',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM4 20a8 8 0 0 1 16 0',
   invitation: 'M3 6h18v12H3zM3 7l9 7 9-7',
   organization: 'M4 21V4h10v17M14 9h6v12M2 21h20M8 8h2M8 12h2M8 16h2',

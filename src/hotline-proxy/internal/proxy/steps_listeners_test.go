@@ -155,6 +155,9 @@ func listenerSteps(sc *godog.ScenarioContext, sut *listenersSUT) {
 		}
 		return leaf.CheckSignatureFrom(sut.certs.interceptionAuthority().cert)
 	})
+	sc.Step(`^hotline.certificate.not_after is not reported$`, func() error {
+		return sut.telemetry.noOwnMetric(func(name string) bool { return name == "hotline.certificate.not_after" })
+	})
 	sc.Step(`^hotline.certificate.not_after is reported for (.+)$`, func(uses string) error {
 		if err := sut.proxy.start(); err != nil {
 			return err

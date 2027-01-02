@@ -24,6 +24,7 @@ type reloader struct {
 	path      string
 	clock     Clock
 	lookupEnv func(string) (string, bool)
+	stores    *SecretStores
 	logger    *slog.Logger
 
 	// mu lets one check or reload run at a time.
@@ -32,12 +33,13 @@ type reloader struct {
 	seen map[string]os.FileInfo
 }
 
-// CheckFiles reloads the config when one of its files changed since the
-// last load: the config, a spec, an overlay, a key file or a certificate.
-// A file counts as changed when it is another file than before, or its
-// time or size changed; it is not read otherwise. It says whether it
-// reloaded, and why that failed.
-func (p *Proxy) CheckFiles() (reloaded bool, err error) {
+// CheckForChanges reloads the config when something it was made from
+// changed since the last load: a file, such as the config, a spec, an
+// overlay, a key file or a certificate, or what a secret store keeps. A file counts as changed when it is another file than before, or its
+// time or size changed; it is not read otherwise. A
+// secret store is asked once a minute. It says whether it reloaded, and why
+// that failed.
+func (p *Proxy) CheckForChanges() (reloaded bool, err error) {
 	r := p.reload
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -45,6 +47,9 @@ func (p *Proxy) CheckFiles() (reloaded bool, err error) {
 		if now, _ := os.Stat(path); !same(before, now) {
 			return true, p.load()
 		}
+	}
+	if r.stores.Changed() {
+		return true, p.load()
 	}
 	return false, nil
 }
@@ -87,7 +92,7 @@ func (p *Proxy) load() error {
 	// its own files the same way.
 	old := p.config.Load()
 	before := stat(r.watched(old))
-	cfg, err := loadConfig(r.files, r.path, r.clock.Now(), r.lookupEnv)
+	cfg, err := loadConfig(r.files, r.path, r.clock.Now(), r.lookupEnv, r.stores, old.Certs)
 	// From now on the files of this load are watched, and after a failed
 	// one also those of the config still in use.
 	r.seen = r.watched(cfg)
@@ -149,6 +154,7 @@ func (p *Proxy) load() error {
 	}
 	p.config.Store(cfg)
 	p.handler.Config.Store(calls)
+	r.stores.Use(cfg.SecretStores)
 	p.relisten(cfg, sockets)
 	p.learned.Reloaded()
 	p.notary.Reloaded(calls, p.learned.Knows)

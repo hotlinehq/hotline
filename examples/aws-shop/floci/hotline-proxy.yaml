@@ -9,7 +9,7 @@
 # up.sh makes in out/tls.
 
 certs:
-  floci-test: { cert: ./out/tls/ca.pem, key: ./out/tls/ca-key.pem }   # made by up.sh, for this run only
+  floci-test: { cert: { file: ./out/tls/ca.pem }, key: { file: ./out/tls/ca-key.pem } }   # made by up.sh, for this run only
 
 listeners:
   apps:

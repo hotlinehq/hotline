@@ -20,7 +20,7 @@ Yes is `200`, no is `503`. `HEAD` works too. Any other path gets `404`, any othe
 5. On the stop signal `/readyz` says no at once, and calls in progress finish.
 6. `/livez` says no only when the proxy is stuck: if the admin port answers, the proxy is alive.
 7. After the stop signal the proxy keeps taking new calls for `--drain-delay` (5 seconds unless set, part of the 25 second `--shutdown-timeout`), then closes the proxy port. Kubernetes needs a few seconds to stop sending calls to a copy, and our image has no shell for the usual `sleep` before stopping. A second signal skips the wait; `--drain-delay 0s` turns it off.
-8. `--admin-address=` (empty) turns the health checks off. An `admin` section in the config, where the admin port was written until 2026-12-30, is ignored with a warning that names `--admin-address`.
+8. `--admin-address=` (empty) turns the health checks off. An `admin` section in the config, where the admin port was written until 2026-12-30, is ignored with a warning, as any name that is not a setting.
 9. Plain HTTP only on the admin port, never TLS (Peter, 2026-12-30). It must never be in a Kubernetes Service or Ingress; only the kubelet (the Kubernetes agent on each machine) calls it. The health checks answer until the very end of a stop.
 
 ## Kubernetes probe settings

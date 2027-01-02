@@ -68,7 +68,7 @@ jobs:
       # unseen (Peter, 2026-12-07). Vet compiles every test with the tag.
       - name: fuzz tests build
         working-directory: src/hotline-proxy
-        run: go vet -tags fuzz,e2e ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
+        run: go vet -tags fuzz,e2e,openbao ./... ../hotline-proxy-config/... ../hotline-spec/... ../hotline-testkit/...
       # The workspace lets a module import another one its go.mod does not
       # require. The spec rules are shared, so they must build without it.
       - name: spec rules build on their own
@@ -168,6 +168,12 @@ jobs:
           exit 1
       - name: run tests
         run: make test-proxy
+      # The other tests use a stand-in for OpenBao; these run the same
+      # adapter against a real one.
+      - name: run tests against a real OpenBao
+        run: |
+          make openbao
+          make test-openbao
       # The metrics page shows docs/architecture/data/metrics.yaml, built
       # from the proxy's code and what make test-proxy's feature tests received, so
       # the page never drifts from what the proxy sends (Peter, 2026-12-20).

@@ -92,6 +92,11 @@ Feature: The code still follows the decision log
       Then the file src/hotline-spec/go.mod does not hold "hotline-proxy v"
       And the file src/hotline-spec/go.mod does not hold "hotline-proxy-config"
 
+    Scenario: secret-stores. Only the wiring knows that a secret store is an OpenBao
+      Then the text "hotline-proxy/internal/openbao" is in proxy code only in internal/proxy/secretstores.go
+      And the text "X-Vault-Token" is in proxy code only in internal/openbao/client.go
+      And the file src/hotline-proxy-config/certs.go holds "may not be read from a secret store"
+
     Scenario: control-plane. A proxy asks about an ID it has not seen, and the call's record waits
       Then the proxy code in internal/opamp/asking.go holds "io.github.hotlinehq.integrations"
       And the proxy code in internal/record/checked.go holds "hotline.integration.state"
@@ -223,15 +228,13 @@ Feature: The code still follows the decision log
 
   Rule: Behaviour of the proxy
 
-    Scenario Outline: listeners and slice-1. Old sections and unknown fields only give warnings
+    Scenario Outline: listeners and slice-1. Unknown fields only give warnings
       Given a config file where <problem>
       When the proxy loads it
       Then the proxy starts and logs a warning naming <name>
 
       Examples:
         | problem                                        | name          |
-        | the config still has a listen section          | listen        |
-        | the config still has an issuers section        | issuers       |
         | a field name has a typo, such as tlsOrigintion | tlsOrigintion |
 
     Scenario: slice-1. No forwarding headers are added

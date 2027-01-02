@@ -31,16 +31,16 @@ test('an admin makes an API key, and a program calls with it', async ({ hotline,
   await expect(hotline.page.getByText(key)).toHaveCount(0);
 });
 
-test('a key for certificates is listed with what it may do', async ({ hotline, request }) => {
+test('a key for secret stores is listed with what it may do', async ({ hotline, request }) => {
   await hotline.as('admin');
-  const { key, address } = await hotline.hasApiKey('Records', 'Write certificates', 'Read certificates');
-  await expect(hotline.page.getByLabel('the command', { exact: true })).toContainText(`${address}certificates`);
-  expect((await request.get(`${address}certificates`, { headers: { Authorization: `Bearer ${key}` } })).status()).toBe(
+  const { key, address } = await hotline.hasApiKey('Records', 'Write secret-stores', 'Read secret-stores');
+  await expect(hotline.page.getByLabel('the command', { exact: true })).toContainText(`${address}secret-stores`);
+  expect((await request.get(`${address}secret-stores`, { headers: { Authorization: `Bearer ${key}` } })).status()).toBe(
     200,
   );
   await hotline.follow('I saved it');
 
-  await expect(hotline.row('Records')).toContainText(/certificates:read\s*certificates:write/);
+  await expect(hotline.row('Records')).toContainText(/secret-stores:read\s*secret-stores:write/);
   await expect(hotline.page.getByRole('main')).not.toContainText('otel-storages');
 });
 
