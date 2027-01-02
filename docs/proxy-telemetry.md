@@ -46,7 +46,7 @@ Every metric is sent with a description, its help text in Grafana, and a unit Gr
 
 A set of labels nobody used sends nothing.
 
-**Labels on every metric.** The `resource` labels of the `telemetry` section, plus `service.name` (`hotline-proxy` unless set there), `service.version` and `service.instance.id`, which the proxy sets. Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance` on every metric, and puts the other resource labels in `target_info`.
+**Labels on every metric.** The `resource` labels of the `telemetry` section, plus `service.name` (`hotline-proxy` unless set there), `service.version`, `service.instance.id`, `process.runtime.name` and `process.runtime.version` (the Go it was built with), which the proxy sets. Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance` on every metric, and puts the other resource labels in `target_info`.
 
 **Charts this allows.** Calls in flight per ingress; TLS failures by reason; each exporter's queue, how long its oldest item has waited, and the share of items lost (`dropped` against `sent`); days until each certificate expires, as `(hotline_certificate_not_after_seconds - time()) / 86400`; memory used against its limit.
 

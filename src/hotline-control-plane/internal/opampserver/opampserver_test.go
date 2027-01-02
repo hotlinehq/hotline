@@ -37,13 +37,21 @@ import (
 var _ = Describe("A proxy that connects", func() {
 	for _, scheme := range []string{"ws", "http"} {
 		Context("over "+scheme, func() {
-			It("has no service instance ID when its description says none, as an older proxy does", func() {
+			It("has no service instance ID or Go version when its description says none, as an older proxy does", func() {
 				sut := forAcme()
-				sut.withoutServiceInstanceID = true
+				sut.older = true
 				sut.Connect(scheme, map[string]string{"env": "prod"})
 
 				Eventually(sut.States).Should(Equal([]proxies.State{proxies.Idle}))
-				Expect(sut.Listed()).To(HaveField("ServiceInstanceID", ""))
+				Expect(sut.Listed()).To(And(HaveField("ServiceInstanceID", ""), HaveField("Runtime", "")))
+			})
+
+			It("keeps the Go version it was built with, which is not a tag", func() {
+				sut := forAcme()
+				sut.Connect(scheme, map[string]string{"env": "prod"})
+
+				Eventually(sut.States).Should(Equal([]proxies.State{proxies.Idle}))
+				Expect(sut.Listed()).To(And(HaveField("Runtime", "go1.27.4"), HaveField("Tags", map[string]string{"env": "prod"})))
 			})
 
 			It("is listed with its tags, and idle once it took the idle config", func() {
@@ -583,9 +591,9 @@ type serverSUT struct {
 	secret    string
 	// reason is why its proxies do not take a config, if they do not.
 	reason string
-	// withoutServiceInstanceID has its proxies describe themselves without a
-	// service.instance.id, as an older proxy does.
-	withoutServiceInstanceID bool
+	// older has its proxies describe themselves as an older proxy does:
+	// without a service.instance.id or the Go they were built with.
+	older bool
 	// heartbeat is how often its proxies say that they are there.
 	heartbeat time.Duration
 	server    *httptest.Server
@@ -853,8 +861,10 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 		p.OpAMPClient = client.NewHTTP(nil)
 	}
 	about := &protobufs.AgentDescription{IdentifyingAttributes: []*protobufs.KeyValue{text("service.version", "0.9.0")}}
-	if !s.withoutServiceInstanceID {
+	if !s.older {
 		about.IdentifyingAttributes = append(about.IdentifyingAttributes, text("service.instance.id", "instance-of-"+p.id.String()))
+		about.NonIdentifyingAttributes = append(about.NonIdentifyingAttributes,
+			text("process.runtime.name", "go"), text("process.runtime.version", "go1.27.4"))
 	}
 	for name, value := range tags {
 		about.NonIdentifyingAttributes = append(about.NonIdentifyingAttributes, text(name, value))

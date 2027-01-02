@@ -84,6 +84,15 @@ test('say how their telemetry names them', async ({ hotline }) => {
   await hotline.reads(/^service\.instance\.id=[0-9a-f-]{36}$/);
 });
 
+test('say which Go they were built with', async ({ hotline }) => {
+  await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });
+  await hotline.as('viewer');
+  await hotline.follow('Proxies');
+  await hotline.rows().getByRole('button').click();
+
+  await hotline.reads('go1.27.4');
+});
+
 test('say which proxy config they run, and when it is gone', async ({ hotline }) => {
   await hotline.hasProxyConfig('production', { env: 'prod' });
   await hotline.proxyConnects(await hotline.token('all'), { env: 'prod' });

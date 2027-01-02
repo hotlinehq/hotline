@@ -72,6 +72,8 @@ Every metric carries these resource labels:
 | `service.namespace` | always `hotline`. It is how a query finds Hotline's metrics, so a config can't change it |
 | `service.version` | Hotline's version |
 | `service.instance.id` | one id per running proxy. Random per run unless you set it |
+| `process.runtime.name` | always `go` |
+| `process.runtime.version` | the Go version Hotline was built with, such as `go1.27.4` |
 
 Grafana Cloud, like Prometheus, turns `service.name` into `job` and `service.instance.id` into `instance`, and keeps the other labels in `target_info`.
 

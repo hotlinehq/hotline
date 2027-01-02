@@ -125,6 +125,9 @@ type Proxy struct {
 	Token   uuid.UUID
 	Tags    map[string]string
 	Version string
+	// Runtime is the Go it was built with, such as go1.27.4, empty when it
+	// said none.
+	Runtime string
 	// ServiceInstanceID is the service.instance.id its records, traces and
 	// metrics carry, which a query of its telemetry finds it by.
 	ServiceInstanceID string
@@ -147,10 +150,11 @@ type Proxy struct {
 // Report is what a proxy says. It may leave out what it said before.
 type Report struct {
 	Proxy, Connection uuid.UUID
-	// Tags, Version and ServiceInstanceID belong together. Tags is nil when
-	// all are left out.
+	// Tags, Version, Runtime and ServiceInstanceID belong together. Tags is
+	// nil when all are left out.
 	Tags              map[string]string
 	Version           string
+	Runtime           string
 	ServiceInstanceID string
 	// Config is the config the proxy took, or did not for the Problem. It is
 	// the zero hash when left out.
@@ -355,7 +359,8 @@ func (p *Proxies) Report(ctx context.Context, token Token, report Report) (Proxy
 	after := before
 	after.ID, after.Organization, after.Token, after.Connection = report.Proxy, token.Organization, token.ID, report.Connection
 	if report.Tags != nil {
-		after.Tags, after.Version, after.ServiceInstanceID = report.Tags, cut(report.Version, 100), cut(report.ServiceInstanceID, 100)
+		after.Tags, after.Version, after.Runtime = report.Tags, cut(report.Version, 100), cut(report.Runtime, 100)
+		after.ServiceInstanceID = cut(report.ServiceInstanceID, 100)
 	}
 	unfit := unfitTags(after.Tags)
 	if unfit != "" {
