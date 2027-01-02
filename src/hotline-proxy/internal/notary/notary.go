@@ -376,7 +376,7 @@ func (n *Notary) End(name string) {
 // record needs to go on with it. mu is held.
 func (n *Notary) end(ch *chain) {
 	n.close(ch, true)
-	ch.certificates, ch.keptUnder = nil, ""
+	ch.certificates, ch.keptUnder = map[string]string{}, ""
 	delete(n.chains, ch.name)
 	n.closedChains[ch.name] = ch
 }

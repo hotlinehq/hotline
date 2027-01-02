@@ -38,6 +38,15 @@ var _ = Describe("A notary whose vault cannot make a key", func() {
 		Expect(sut.FileText()).NotTo(ContainSubstring(evidence.BatchCertificateEvent))
 	})
 
+	It("still records a secure call that ends after its integration was removed", func() {
+		sut.forHourlyKeyType("no-such-key-type")
+		sut.RecordSecureCalls(1)
+		sut.RemoveIntegration()
+		sut.RecordSecureCalls(1)
+		sut.Stop()
+		Expect(strings.Count(sut.FileText(), "hotline.request")).To(Equal(2))
+	})
+
 	It("still records each call to a secure vendor, with the vendor's certificate once", func() {
 		sut.forHourlyKeyType("no-such-key-type")
 		sut.RecordSecureCalls(2)
@@ -152,6 +161,9 @@ func (s *notarySUT) RecordSecureCalls(n int) {
 		s.notary.Record(context.Background(), s.notary.config(), "checkout", evidence.Call{At: s.clock.Now(), Observed: s.clock.Now()}, shown)
 	}
 }
+
+// RemoveIntegration ends the chain of the calls, as a reload does.
+func (s *notarySUT) RemoveIntegration() { s.notary.End("checkout") }
 
 // ReadBatchCertificateOfAnAuthorityThatCannotBeRead reads the certificate
 // of the notary's key under an authority that is not a certificate, and
