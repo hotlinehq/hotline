@@ -241,6 +241,10 @@ function Row({ organization, proxy, token, tokenName: name, config, rate, isOpen
               <dd>{versionOf(proxy)}</dd>
             </div>
             <div>
+              <dt>Built with</dt>
+              <dd>{proxy.runtime === '' ? 'Not said' : proxy.runtime}</dd>
+            </div>
+            <div>
               <dt>In its telemetry</dt>
               <dd>
                 {proxy.serviceInstanceId === '' ? (

@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -41,7 +42,7 @@ commands:
   validate  check a config and the specs it points to, then exit
   overlay   write an overlay that turns one spec into another
   verify    check the records in a file exporter's folder: hotline-proxy verify <folder>
-  version   print the version
+  version   print the version and the Go it was built with
 
 Every command takes --format console (the default: plain lines for a
 person) or --format json (one JSON object per line).
@@ -459,7 +460,7 @@ var buildCommit string //nolint:gochecknoglobals // go build -ldflags -X can onl
 const commitLength = 12
 
 // printVersion prints the version: as a line, or with --format json as
-// {"version": ..., "commit": ...}.
+// {"version": ..., "commit": ..., "runtime": ...}.
 func printVersion(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("hotline-proxy version", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -475,7 +476,8 @@ func printVersion(args []string, stdout, stderr io.Writer) int {
 		_ = json.NewEncoder(stdout).Encode(struct { //nolint:errchkjson // two strings always encode, and a failed write to standard output is ignored, as for the line
 			Version string `json:"version"`
 			Commit  string `json:"commit,omitempty"`
-		}{version(), commit()})
+			Runtime string `json:"runtime"`
+		}{version(), commit(), runtime.Version()})
 		return exitOK
 	}
 	_, _ = fmt.Fprintln(stdout, versionLine())
@@ -483,15 +485,16 @@ func printVersion(args []string, stdout, stderr io.Writer) int {
 }
 
 // versionLine is what the version command prints: the program's name, its
-// version and, when known, the commit it was built from. A version that
-// already is the commit (the edge build) is not followed by it again.
+// version, when known the commit it was built from, and the Go it was
+// built with. A version that already is the commit (the edge build) is not
+// followed by it again.
 func versionLine() string {
 	line := "hotline-proxy " + version()
 	commit := commit()
 	if commit == "" || strings.HasPrefix(version(), commit) {
-		return line
+		return line + " (" + runtime.Version() + ")"
 	}
-	return line + " (commit " + commit + ")"
+	return line + " (commit " + commit + ", " + runtime.Version() + ")"
 }
 
 // commit is the first characters of the commit the program was built

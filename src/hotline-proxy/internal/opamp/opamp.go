@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -403,14 +404,20 @@ func (a *Agent) Stop(ctx context.Context) error {
 	return a.client.Stop(ctx)
 }
 
-// describe is how the server sees the proxy: who it is, and its tags and
-// the fingerprint of its config, which the server picks by and shows.
+// describe is how the server sees the proxy: who it is, its tags, the Go
+// it was built with and the fingerprint of its config, which the server picks by and shows.
 func (a *Agent) describe(version string) *protobufs.AgentDescription {
 	d := &protobufs.AgentDescription{
 		IdentifyingAttributes: []*protobufs.KeyValue{
 			text("service.name", "hotline-proxy"),
 			text("service.instance.id", a.settings.InstanceID),
 			text("service.version", a.settings.Version),
+			// The Go the proxy was built with, under OpenTelemetry's own
+			// names, so the server can show which proxies still run an old
+			// one. It goes with the version, not the tags, as the server
+			// reads every other attribute as a tag.
+			text("process.runtime.name", "go"),
+			text("process.runtime.version", runtime.Version()),
 		},
 	}
 	names := make([]string, 0, len(a.settings.Tags))

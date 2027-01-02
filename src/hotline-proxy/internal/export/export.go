@@ -17,6 +17,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -346,7 +347,8 @@ func (s *Exporters) label(key attribute.Key) string {
 }
 
 // describe is the resource the proxy's signals go with: its own labels,
-// with the config's labels on top. The config has refused service.version.
+// with the config's labels on top. The config has refused service.version
+// and process.runtime.
 func describe(service Service, labels map[string]string) *resource.Resource {
 	attrs := []attribute.KeyValue{
 		// Every signal is Hotline's, so a query finds it by its
@@ -356,6 +358,10 @@ func describe(service Service, labels map[string]string) *resource.Resource {
 		semconv.ServiceName("hotline-proxy"),
 		semconv.ServiceVersion(service.Version),
 		semconv.ServiceInstanceID(service.InstanceID),
+		// The Go the proxy was built with, so a query finds the proxies
+		// that still run an old one.
+		semconv.ProcessRuntimeName("go"),
+		semconv.ProcessRuntimeVersion(runtime.Version()),
 	}
 	for _, name := range slices.Sorted(maps.Keys(labels)) {
 		attrs = append(attrs, attribute.String(name, labels[name]))

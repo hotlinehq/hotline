@@ -325,6 +325,21 @@ var _ = Describe("A proxy", func() {
 		Expect(sut.Find("run-1")).To(HaveLen(1))
 	})
 
+	It("keeps the Go it was built with", func() {
+		sut := forConnected(nil)
+		sut.Says(proxies.Report{Tags: map[string]string{}, Version: "0.9.0", Runtime: "go1.27.4"})
+		sut.Says(proxies.Report{})
+
+		Expect(sut.Listed().Runtime).To(Equal("go1.27.4"), "a report without a description keeps it")
+	})
+
+	It("cuts a Go version longer than 100 characters", func() {
+		sut := forConnected(nil)
+		sut.Says(proxies.Report{Tags: map[string]string{}, Runtime: strings.Repeat("a", 101)})
+
+		Expect(sut.Listed().Runtime).To(HaveLen(100))
+	})
+
 	It("cuts a service instance ID longer than 100 characters", func() {
 		sut := forConnected(nil)
 		sut.Says(proxies.Report{Tags: map[string]string{}, ServiceInstanceID: strings.Repeat("a", 101)})

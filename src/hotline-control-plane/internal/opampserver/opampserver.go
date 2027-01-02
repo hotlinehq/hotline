@@ -492,6 +492,8 @@ func reportOf(message *protobufs.AgentToServer) proxies.Report {
 				report.Version = attribute.GetValue().GetStringValue()
 			case "service.instance.id":
 				report.ServiceInstanceID = attribute.GetValue().GetStringValue()
+			case "process.runtime.version":
+				report.Runtime = attribute.GetValue().GetStringValue()
 			}
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -61,6 +62,13 @@ var _ = Describe("Connecting to the control plane", func() {
 			Expect(sut.Identity("service.name")).To(Equal("hotline-proxy"))
 			Expect(sut.Identity("service.instance.id")).To(Equal("instance-1"))
 			Expect(sut.InstanceUID()[14]).To(BeEquivalentTo('7'), "its own id is a UUID of version 7")
+		})
+
+		It("tells the server the Go it was built with", func() {
+			sut.Connect()
+			Expect(sut.Identity("process.runtime.name")).To(Equal("go"))
+			Expect(sut.Identity("process.runtime.version")).To(Equal(runtime.Version()))
+			Expect(sut.Attribute("process.runtime.version")).To(BeEmpty(), "the server would read it as a tag")
 		})
 
 		It("sends the token it reads, as a bearer token", func() {

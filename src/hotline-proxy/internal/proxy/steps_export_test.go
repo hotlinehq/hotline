@@ -7,6 +7,7 @@ import (
 	"fmt"
 	proxy "hotline-proxy/internal/proxy"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +35,17 @@ func exportSteps(sc *godog.ScenarioContext, sut *otlpSUT) {
 			return err
 		}
 		return has(res, "service.instance.id", "proxy-test-1")
+	})
+	sc.Step(`^its resource has process.runtime.name go and process.runtime.version, the Go the proxy was built with$`, func() error {
+		records := sut.records()
+		if len(records) == 0 {
+			return failf("no record arrived")
+		}
+		res := records[0].resource
+		if err := has(res, "process.runtime.name", "go"); err != nil {
+			return err
+		}
+		return has(res, "process.runtime.version", runtime.Version())
 	})
 	sc.Step(`^the records transform labels service.name invoices-proxy, service.instance.id from the env POD_NAME and deployment.environment.name from the file env-name$`, func() error {
 		sut.proxy.setEnv("POD_NAME", "invoices-proxy-7d9f")

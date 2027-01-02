@@ -151,12 +151,14 @@ Feature: Loading the config file
       | an exporter sets a resource                          |
       | a records labels step sets service.version           |
       | a records labels step sets service.namespace         |
+      | a records labels step sets process.runtime.version   |
       | a records labels step has the name "my label"        |
       | a records labels environment variable is not set     |
       | a records transform step is not labels               |
       | a records labels step is not a map                   |
       | the telemetry section's resource sets service.version |
       | the telemetry section's resource sets service.namespace |
+      | the telemetry section's resource sets process.runtime.name |
       | two integrations have the same ID                    |
       | one integration names two apis with the same host    |
       | an integration names an api that is not in apis      |

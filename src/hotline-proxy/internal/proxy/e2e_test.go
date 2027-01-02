@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -297,7 +298,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 
 	// Its output.
 	sc.Step(`^standard output is "([^"]*)"$`, func(text string) error {
-		if got := strings.TrimSuffix(p.stdout.String(), "\n"); got != text {
+		if got := strings.TrimSuffix(p.stdout.String(), "\n"); got != withGo(text) {
 			return failf("standard output is %q", p.stdout.String())
 		}
 		return nil
@@ -309,7 +310,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 		return nil
 	})
 	sc.Step(`^standard output is the JSON (.+)$`, func(text string) error {
-		if strings.TrimSuffix(p.stdout.String(), "\n") != text {
+		if strings.TrimSuffix(p.stdout.String(), "\n") != withGo(text) {
 			return failf("standard output is %q", p.stdout.String())
 		}
 		return nil
@@ -1340,4 +1341,10 @@ func (p *program) goRedirected() (*http.Response, error) {
 // isAdminFlag says whether arg sets --admin-address.
 func isAdminFlag(arg string) bool {
 	return arg == "--admin-address" || strings.HasPrefix(arg, "--admin-address=")
+}
+
+// withGo is the expected output with $GO written out as the Go this test
+// was built with, which also builds the program under test.
+func withGo(text string) string {
+	return strings.ReplaceAll(text, "$GO", runtime.Version())
 }

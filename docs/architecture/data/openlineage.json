@@ -305,6 +305,9 @@
        "name": "constant \"from_vendor\""
       },
       {
+       "name": "constant \"go\""
+      },
+      {
        "name": "constant \"header\""
       },
       {
@@ -825,6 +828,9 @@
       },
       {
        "name": "math/big.Rat.RatString"
+      },
+      {
+       "name": "runtime.Version"
       },
       {
        "name": "runtime/debug.Module.Version"
@@ -13623,6 +13629,36 @@
         }
        ]
       },
+      "process.runtime.name": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "constant \"go\"",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export"
+          }
+         ]
+        }
+       ]
+      },
+      "process.runtime.version": {
+       "inputFields": [
+        {
+         "namespace": "hotline-proxy",
+         "name": "Proxy itself",
+         "field": "runtime.Version",
+         "transformations": [
+          {
+           "type": "DIRECT",
+           "description": "set in internal/export"
+          }
+         ]
+        }
+       ]
+      },
       "rule": {
        "inputFields": [
         {
@@ -14877,6 +14913,15 @@
        "type": "string"
       },
       {
+       "name": "process.runtime.name",
+       "type": "string",
+       "description": "one of \"go\""
+      },
+      {
+       "name": "process.runtime.version",
+       "type": "string"
+      },
+      {
        "name": "rule",
        "type": "string"
       },
@@ -14950,7 +14995,7 @@
  ],
  "producer": "https://github.com/hotlinehq/hotline/tree/main/tools/go-lineage",
  "run": {
-  "runId": "981e9f14-e6c6-572f-90c9-e27fe868e259"
+  "runId": "ca37f63a-0b2c-577f-b3f7-315b888f6502"
  },
  "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"
 }

@@ -430,6 +430,9 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "a records labels step sets service.version":
 		sut.proxy.rawConfig = start + exporters + "records:\n  transform:\n    - labels:\n        service.version: \"9\"\n"
 		sut.proxy.problem = "records.transform labels: service.version is the proxy's own and cannot be set"
+	case "a records labels step sets process.runtime.version":
+		sut.proxy.rawConfig = start + exporters + "records:\n  transform:\n    - labels:\n        process.runtime.version: go1\n"
+		sut.proxy.problem = "records.transform labels: process.runtime.version is the proxy's own and cannot be set"
 	case `a records labels step has the name "my label"`:
 		sut.proxy.rawConfig = start + exporters + "records:\n  transform:\n    - labels:\n        my label: x\n"
 		sut.proxy.problem = `records.transform labels: the name "my label" may only hold letters, digits, dots and underscores`
@@ -445,6 +448,9 @@ func (sut *configFileSUT) brokenConfig(problem string) error {
 	case "the telemetry section's resource sets service.version":
 		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    resource:\n      service.version: \"9\"\n"
 		sut.proxy.problem = "resource: service.version is the proxy's own and cannot be set"
+	case "the telemetry section's resource sets process.runtime.name":
+		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    resource:\n      process.runtime.name: java\n"
+		sut.proxy.problem = "resource: process.runtime.name is the proxy's own and cannot be set"
 	case "the telemetry section sets queueFolder":
 		sut.proxy.rawConfig = start + exporters + ownTelemetry + "    queueFolder: queue\n    queueDisk: 1GiB\n"
 		sut.proxy.problem = "queueFolder and queueDisk are for record exporters only"

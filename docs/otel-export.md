@@ -76,11 +76,13 @@ A resource is the set of labels that describe the sender. Every signal carries t
 | `service.name` | `hotline-proxy` |
 | `service.version` | the program's version |
 | `service.instance.id` | an ID (a version 7 UUID, which starts with the time) made at each start |
+| `process.runtime.name` | `go` |
+| `process.runtime.version` | the Go the program was built with, such as `go1.27.4` (Peter, 2027-01-02) |
 
 A `labels` step under `records.transform` may add labels, or change these, to say where the proxy runs (Peter, 2026-10-30; moved from each exporter to the records section 2026-11-25). The steps of `records.transform` run on every record, in order, before its hash; `labels` is the only kind of step for now:
 
 - A value is written out, or read from `{ env: NAME }` or `{ file: path }`, like a login header. A variable that is not set, or a file that cannot be read, refuses the config.
-- `service.name` and `service.instance.id` may be changed, for example to the pod's name. `service.version` is always the proxy's own, and `service.namespace` always `hotline`; setting either refuses the config. Grafana Cloud keeps no instrumentation scope, so the namespace is how a query finds Hotline's data: it becomes the job label `hotline/<service.name>` (Peter, 2026-12-19).
+- `service.name` and `service.instance.id` may be changed, for example to the pod's name. `service.version` and the two `process.runtime` labels are always the proxy's own, and `service.namespace` always `hotline`; setting any of them refuses the config. Grafana Cloud keeps no instrumentation scope, so the namespace is how a query finds Hotline's data: it becomes the job label `hotline/<service.name>` (Peter, 2026-12-19).
 - A name may hold only letters, digits, dots and underscores. The OpenTelemetry standard names are best, such as `deployment.environment.name` or `cloud.region`.
 - Every exporter sends the same labels, the file exporter too, and every record's hash covers them ([proxy-ledger.md](proxy-ledger.md)). A `resource` under an exporter refuses the config.
 - When two steps set the same name, the later one wins. The labels change only on a restart, like the exporters.

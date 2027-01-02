@@ -189,6 +189,8 @@ CREATE TABLE proxies (
     proxy_token_id uuid NOT NULL,
     tags jsonb NOT NULL,
     version text NOT NULL,
+    -- The Go it was built with, such as go1.27.4, empty when it said none.
+    runtime text NOT NULL,
     -- The service.instance.id of its telemetry, empty when it said none.
     service_instance_id text NOT NULL,
     -- All zeros for none.

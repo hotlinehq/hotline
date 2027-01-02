@@ -1773,6 +1773,8 @@ export interface components {
             tags: components["schemas"]["Tags"];
             /** @description The version of the proxy program. */
             version: string;
+            /** @description The Go the proxy program was built with, such as `go1.27.4`: the `process.runtime.version` it says. Empty when it said none. */
+            runtime: string;
             /** @description The `service.instance.id` its records, traces and metrics carry, which finds them in its telemetry. Empty when it said none. */
             serviceInstanceId: string;
             connected: boolean;
@@ -3355,6 +3357,7 @@ export interface operations {
                      *             "env": "prod"
                      *           },
                      *           "version": "0.9.0",
+                     *           "runtime": "go1.27.4",
                      *           "serviceInstanceId": "0197f3a0-0000-7000-8000-000000000006",
                      *           "connected": true,
                      *           "lastSeenAt": "2027-01-01T12:00:00Z",
