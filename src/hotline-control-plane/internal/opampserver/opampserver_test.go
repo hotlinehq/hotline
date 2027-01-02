@@ -46,7 +46,7 @@ var _ = Describe("A proxy that connects", func() {
 				Expect(sut.Listed()).To(And(HaveField("ServiceInstanceID", ""), HaveField("Runtime", "")))
 			})
 
-			It("keeps the Go version it was built with, which is not a tag", func() {
+			It("keeps the Go version it was built with", func() {
 				sut := forAcme()
 				sut.Connect(scheme, map[string]string{"env": "prod"})
 
@@ -863,7 +863,7 @@ func (s *serverSUT) connect(scheme, secret string, tags map[string]string) *prox
 	about := &protobufs.AgentDescription{IdentifyingAttributes: []*protobufs.KeyValue{text("service.version", "0.9.0")}}
 	if !s.older {
 		about.IdentifyingAttributes = append(about.IdentifyingAttributes, text("service.instance.id", "instance-of-"+p.id.String()))
-		about.NonIdentifyingAttributes = append(about.NonIdentifyingAttributes,
+		about.IdentifyingAttributes = append(about.IdentifyingAttributes,
 			text("process.runtime.name", "go"), text("process.runtime.version", "go1.27.4"))
 	}
 	for name, value := range tags {

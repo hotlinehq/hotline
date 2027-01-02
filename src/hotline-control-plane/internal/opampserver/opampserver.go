@@ -482,11 +482,7 @@ func reportOf(message *protobufs.AgentToServer) proxies.Report {
 	if about := message.GetAgentDescription(); about != nil {
 		report.Tags = map[string]string{}
 		for _, tag := range about.GetNonIdentifyingAttributes() {
-			switch tag.GetKey() {
-			case configVersion, "process.runtime.name":
-			case "process.runtime.version":
-				report.Runtime = tag.GetValue().GetStringValue()
-			default:
+			if tag.GetKey() != configVersion {
 				report.Tags[tag.GetKey()] = tag.GetValue().GetStringValue()
 			}
 		}
@@ -496,6 +492,8 @@ func reportOf(message *protobufs.AgentToServer) proxies.Report {
 				report.Version = attribute.GetValue().GetStringValue()
 			case "service.instance.id":
 				report.ServiceInstanceID = attribute.GetValue().GetStringValue()
+			case "process.runtime.version":
+				report.Runtime = attribute.GetValue().GetStringValue()
 			}
 		}
 	}

@@ -412,6 +412,13 @@ func (a *Agent) describe(version string) *protobufs.AgentDescription {
 			text("service.name", "hotline-proxy"),
 			text("service.instance.id", a.settings.InstanceID),
 			text("service.version", a.settings.Version),
+			// The Go the proxy was built with, under OpenTelemetry's own
+			// names, so the server can show which proxies still run an old
+			// one. It goes with the version, not the tags: an older server
+			// counts every other attribute as a tag, and refuses a proxy
+			// with more than 20.
+			text("process.runtime.name", "go"),
+			text("process.runtime.version", runtime.Version()),
 		},
 	}
 	names := make([]string, 0, len(a.settings.Tags))
@@ -422,10 +429,6 @@ func (a *Agent) describe(version string) *protobufs.AgentDescription {
 	for _, name := range names {
 		d.NonIdentifyingAttributes = append(d.NonIdentifyingAttributes, text(name, a.settings.Tags[name]))
 	}
-	// The Go the proxy was built with, under OpenTelemetry's own names, so
-	// the server can show which proxies still run an old one.
-	d.NonIdentifyingAttributes = append(d.NonIdentifyingAttributes,
-		text("process.runtime.name", "go"), text("process.runtime.version", runtime.Version()))
 	if version != "" {
 		d.NonIdentifyingAttributes = append(d.NonIdentifyingAttributes, text("hotline.config.version", version))
 	}

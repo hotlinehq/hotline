@@ -82,7 +82,7 @@ In the proxy's own metrics, `hotline.integration.waiting` is how many calls wait
 
 OpAMP is OpenTelemetry's protocol for managing programs from one place ([its specification](https://opentelemetry.io/docs/specs/opamp/)). We use a small part:
 
-- the proxy says who it is: `service.version`, and its tags as the attributes OpAMP calls non-identifying, next to the Go it was built with (`process.runtime.name` and `process.runtime.version`), which the control plane keeps and shows, and does not count as tags;
+- the proxy says who it is: `service.version` and the Go it was built with (`process.runtime.name` and `process.runtime.version`, which the control plane keeps and shows), and its tags as the attributes OpAMP calls non-identifying;
 - the control plane sends a config with the files of its specs, and a hash that names it, and sends the next one as soon as it changes;
 - the proxy says whether it took that config, and why not;
 - a proxy that the control plane does not know is asked to say everything again;
