@@ -41,6 +41,15 @@ var _ = Describe("Certificates that a secret store issues", func() {
 		Expect(err).To(MatchError(proxyconfig.ErrSecretStoreDown))
 	})
 
+	It("are not shown once they have ended while the store was asked", func() {
+		sut.forStoreThatAnswersSlowlyThatItIsDown(5 * time.Second)
+		first, err := sut.Handshake()
+		Expect(err).NotTo(HaveOccurred())
+		sut.PassUntil(first.Leaf.NotAfter.Add(-3 * time.Second))
+		_, err = sut.Handshake()
+		Expect(err).To(MatchError(proxyconfig.ErrSecretStoreDown))
+	})
+
 	It("can be had for a site again after asking for it broke off", func() {
 		sut.forStoreThatPanicsFirst()
 		Expect(func() { _, _ = sut.Handshake() }).To(Panic())
@@ -83,11 +92,16 @@ func (s *issuedSUT) forStoreThatAnswersOnceAllWait(n int) {
 }
 
 // forStoreThatGoesDown is a store that is down from the second time on.
-func (s *issuedSUT) forStoreThatGoesDown() {
+func (s *issuedSUT) forStoreThatGoesDown() { s.forStoreThatAnswersSlowlyThatItIsDown(0) }
+
+// forStoreThatAnswersSlowlyThatItIsDown is the same, and takes a while to
+// say so.
+func (s *issuedSUT) forStoreThatAnswersSlowlyThatItIsDown(d time.Duration) {
 	s.forStore(func(asked int32) error {
 		if asked == 1 {
 			return nil
 		}
+		s.now = s.now.Add(d)
 		return proxyconfig.ErrSecretStoreDown
 	})
 }

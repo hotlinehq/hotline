@@ -344,6 +344,7 @@ Feature: Secret stores, with OpenBao
       And 10 seconds pass
       Then the newest batch cannot be signed, so it is let go
       And the proxy logged a warning with "no new key to sign the ledger with" and "<problem>"
+      And the record's tls.server.hash.sha256 is the fingerprint of the vendor's certificate
 
       Examples:
         | that do not fit                          | problem                    |

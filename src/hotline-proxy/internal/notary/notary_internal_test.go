@@ -37,6 +37,14 @@ var _ = Describe("A notary whose vault cannot make a key", func() {
 		Expect(sut.Logs()).To(ContainSubstring("could not sign a batch record, it is let go"))
 		Expect(sut.FileText()).NotTo(ContainSubstring(evidence.BatchCertificateEvent))
 	})
+
+	It("still records each call to a secure vendor, with the vendor's certificate once", func() {
+		sut.forHourlyKeyType("no-such-key-type")
+		sut.RecordSecureCalls(2)
+		sut.Stop()
+		Expect(strings.Count(sut.FileText(), "hotline.request")).To(Equal(2))
+		Expect(strings.Count(sut.FileText(), `"hotline.vendor_certificate"`)).To(Equal(1))
+	})
 })
 
 var _ = Describe("A batch certificate record sent again", func() {
@@ -131,6 +139,17 @@ func (s *notarySUT) CloseBatches(n int) {
 		s.clock.pass(time.Second)
 		s.notary.close(s.chain, false)
 		s.notary.signing.Wait()
+	}
+}
+
+// RecordSecureCalls records n calls of one integration to a vendor that
+// showed the same certificate.
+func (s *notarySUT) RecordSecureCalls(n int) {
+	vendor := vault.New(time.Hour, nil, nil, vault.HourlyKeys{Service: "a vendor"}, s.clock.Now()).Signer(vault.HourlyKeys{Service: "a vendor"}, s.clock.Now())
+	shown, err := batchCertificateOf(vendor)
+	Expect(err).WithOffset(1).NotTo(HaveOccurred())
+	for range n {
+		s.notary.Record(context.Background(), s.notary.config(), "checkout", evidence.Call{At: s.clock.Now(), Observed: s.clock.Now()}, shown)
 	}
 }
 

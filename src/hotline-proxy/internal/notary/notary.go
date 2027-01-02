@@ -225,7 +225,7 @@ func (n *Notary) Record(ctx context.Context, cfg *config.Config, name string, ca
 		ch = n.closedChains[name]
 		delete(n.closedChains, name)
 		if ch == nil {
-			ch = &chain{name: name}
+			ch = &chain{name: name, certificates: map[string]string{}}
 		}
 		n.chains[name] = ch
 	}

@@ -323,6 +323,7 @@ func (s *signer) renewed(slot slotKey, host string, kept leafSlot, now time.Time
 		delete(s.asking, host)
 	}()
 	cert, err := s.ask(host, now)
+	now = s.clock.Now() // the store may have taken seconds to answer
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch {
