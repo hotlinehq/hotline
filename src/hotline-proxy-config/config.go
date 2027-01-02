@@ -176,7 +176,7 @@ type Records struct {
 	// Labels are the resource labels of the labels steps, a later step
 	// winning over an earlier one for the same name. Every exporter sends
 	// them, on top of the proxy's own. They may change service.name and
-	// service.instance.id, never service.version.
+	// service.instance.id, never service.version or process.runtime.
 	Labels map[string]string `reload:"live"`
 }
 
@@ -311,7 +311,7 @@ type Exporter struct {
 	// Resource are labels that describe where the proxy runs, for the
 	// telemetry section's exporter only: a record exporter sends the
 	// records section's labels. They may change service.name and
-	// service.instance.id, never service.version.
+	// service.instance.id, never service.version or process.runtime.
 	Resource map[string]string `reload:"live"`
 }
 
@@ -1070,14 +1070,16 @@ func (l *loader) records(steps []map[string]yaml.Node) Records {
 	return r
 }
 
-// labels reads resource labels into into, refusing service.version, which
-// is the proxy's own, service.namespace, which is always hotline, and names
-// that are not plain.
+// labels reads resource labels into into, refusing the proxy's own
+// labels, service.namespace, which is always hotline, and names that are
+// not plain.
 func (l *loader) labels(label string, f map[string]string, into map[string]string) {
 	for _, name := range slices.Sorted(maps.Keys(f)) {
 		switch {
-		case name == "service.version":
-			l.problem("%s: service.version is the proxy's own and cannot be set", label)
+		// The labels that say which program the proxy is: its version
+		// and the Go it was built with.
+		case name == "service.version", name == "process.runtime.name", name == "process.runtime.version":
+			l.problem("%s: %s is the proxy's own and cannot be set", label, name)
 		case name == "service.namespace":
 			// Grafana Cloud keeps no instrumentation scope, so the
 			// namespace is how a query finds Hotline's metrics (Peter,

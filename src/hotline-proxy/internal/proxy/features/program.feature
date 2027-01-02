@@ -11,7 +11,8 @@ Feature: The hotline-proxy program
   object per line, for log collectors (Peter, 2026-11-12). Exit codes: 0
   after a clean stop, 1 for any failure, 2 for a wrong command line. These
   scenarios start the built program and look only at its output, its exit
-  code and the network (Peter, 2026-10-28).
+  code and the network (Peter, 2026-10-28). In the expected output, $GO
+  stands for the Go the test builds the program with, such as go1.27.4.
 
   Scenario: The version command prints the version
     When hotline-proxy is run with "version"
@@ -26,17 +27,18 @@ Feature: The hotline-proxy program
     Given hotline-proxy is built with version "v0.1.0"
     When hotline-proxy is run with "version"
     Then it exits with code 0
-    And standard output is "hotline-proxy v0.1.0"
+    And standard output is "hotline-proxy v0.1.0 ($GO)"
 
-  Scenario: The git commit is printed with the version
+  Scenario: The git commit and the Go version are printed with the version
     The build passes the commit it was built from, so a downloaded program
     says exactly which code it is. Twelve characters are shown (Peter,
-    2026-11-10).
+    2026-11-10). The Go it was built with follows, as Go itself names it
+    (Peter, 2027-01-02).
 
     Given hotline-proxy is built with version "v0.1.0" and commit "0123456789abcdef0123456789abcdef01234567"
     When hotline-proxy is run with "version"
     Then it exits with code 0
-    And standard output is "hotline-proxy v0.1.0 (commit 0123456789ab)"
+    And standard output is "hotline-proxy v0.1.0 (commit 0123456789ab, $GO)"
 
   Scenario: A version that already is the commit is printed once
     The edge build uses the commit as its version.
@@ -44,7 +46,7 @@ Feature: The hotline-proxy program
     Given hotline-proxy is built with version "0123456789abcdef0123456789abcdef01234567" and commit "0123456789abcdef0123456789abcdef01234567"
     When hotline-proxy is run with "version"
     Then it exits with code 0
-    And standard output is "hotline-proxy 0123456789abcdef0123456789abcdef01234567"
+    And standard output is "hotline-proxy 0123456789abcdef0123456789abcdef01234567 ($GO)"
 
   Scenario: The version command ignores extra arguments
     A script that probes the version with an extra word still gets it, as
@@ -55,10 +57,13 @@ Feature: The hotline-proxy program
     And standard output starts with "hotline-proxy "
 
   Scenario: With --format json, the version is a JSON object
+    runtime is the Go the program was built with, the word OpenTelemetry
+    uses for it (Peter, 2027-01-02).
+
     Given hotline-proxy is built with version "v0.1.0" and commit "0123456789abcdef0123456789abcdef01234567"
     When hotline-proxy is run with "version --format json"
     Then it exits with code 0
-    And standard output is the JSON {"version":"v0.1.0","commit":"0123456789ab"}
+    And standard output is the JSON {"version":"v0.1.0","commit":"0123456789ab","runtime":"$GO"}
 
   Scenario Outline: A format other than console or json is refused with exit code 2
     When hotline-proxy is run with "<command> --format yaml"

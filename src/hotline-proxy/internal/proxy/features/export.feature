@@ -9,6 +9,7 @@ Feature: Sending OpenTelemetry data
   Scenario: Resource on every signal
     When the proxy sends any signal
     Then its resource has service.namespace hotline, service.name hotline-proxy, service.version and service.instance.id
+    And its resource has process.runtime.name go and process.runtime.version, the Go the proxy was built with
 
   Scenario: Labels from the config
     The records section's transform steps run on every record before its
