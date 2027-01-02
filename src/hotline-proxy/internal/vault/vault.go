@@ -137,7 +137,10 @@ func (v *Vault) Signer(setup HourlyKeys, now time.Time) Signer {
 			// call data.
 			v.background.Go(func() { v.make(setup, now) })
 		}
-		if !now.Before(v.ends) {
+		// A key whose certificate names another service signs nothing that
+		// verify takes. One under another authority or of another type does,
+		// so it signs on rather than lose batches.
+		if !now.Before(v.ends) || setup.Service != v.setup.Service {
 			return failing(ErrNotIssued)
 		}
 		return v.signer
@@ -309,6 +312,8 @@ func (v *Vault) issued(service string, authority *proxyconfig.Cert, key crypto.S
 		return nil, fmt.Errorf("%w: it is a certificate authority", ErrWrongCertificate)
 	case !slices.ContainsFunc(leaf.Policies, signature.BatchSigningPolicy().Equal):
 		return nil, fmt.Errorf("%w: it lacks the policy %s, which the role must put in", ErrWrongCertificate, signature.BatchSigningPolicy())
+	case leaf.Subject.CommonName != service:
+		return nil, fmt.Errorf("%w: it names the service %s, and this proxy is %s, so the role must name that", ErrWrongCertificate, leaf.Subject.CommonName, service)
 	case made.Before(leaf.NotBefore) || !made.Before(leaf.NotAfter):
 		// Without the times, which differ each time it is asked.
 		return nil, fmt.Errorf("%w: it is not valid now, so the clocks of the store and the proxy may differ", ErrWrongCertificate)

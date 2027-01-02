@@ -13,9 +13,9 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -364,13 +364,13 @@ func (c *client) send(method, path, token string, body map[string]string, answer
 		if errors.As(err, &wrapped) {
 			err = wrapped.Err // without the address, which the name stands for
 		}
-		return c.rest(fmt.Errorf("%w: %s: %w", proxyconfig.ErrSecretStoreDown, c.name, steady(err)))
+		return c.rest(fmt.Errorf("%w: %s: %s", proxyconfig.ErrSecretStoreDown, c.name, steady(err)))
 	}
 	defer func() { _ = res.Body.Close() }()
 	read, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 	switch {
 	case err != nil:
-		return c.rest(fmt.Errorf("%w: %s: %w", proxyconfig.ErrSecretStoreDown, c.name, steady(err)))
+		return c.rest(fmt.Errorf("%w: %s: %s", proxyconfig.ErrSecretStoreDown, c.name, steady(err)))
 	case res.StatusCode >= 200 && res.StatusCode < 300:
 		if json.Unmarshal(read, answer) != nil {
 			return fmt.Errorf("%w: the secret store %s answered %s with something else than an OpenBao does", ErrRefused, c.name, path)
@@ -386,18 +386,16 @@ func (c *client) send(method, path, token string, body map[string]string, answer
 	return c.rest(fmt.Errorf("%w: %s: it answers %s %s", proxyconfig.ErrSecretStoreDown, c.name, res.Status, reasons(read)))
 }
 
-// steady is a network error without what differs at each try, which would
-// have the same trouble logged again and again: the port of this end, and
-// the time it is now.
-func steady(err error) error {
-	if broken, ok := errors.AsType[*net.OpError](err); ok {
-		return &net.OpError{Op: broken.Op, Net: broken.Net, Addr: broken.Addr, Err: broken.Err}
-	}
+// steady says what a network error is without what differs at each try,
+// which would have the same trouble logged again and again: the address of
+// this end, with its port, and the time it is now.
+func steady(err error) string {
 	if invalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok && invalid.Reason == x509.Expired {
 		invalid.Detail = fmt.Sprintf("it is valid from %s to %s", invalid.Cert.NotBefore.UTC().Format(time.RFC3339), invalid.Cert.NotAfter.UTC().Format(time.RFC3339))
-		return invalid
+		err = invalid
 	}
-	return err
+	// As text, since a name server's error holds it only as text.
+	return regexp.MustCompile(`\S+:\d+->`).ReplaceAllString(err.Error(), "")
 }
 
 // passing says whether a status of the 400s is about now, not about the

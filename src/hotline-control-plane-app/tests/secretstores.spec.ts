@@ -198,7 +198,7 @@ test('a secret store signs for sites and vouches for the signing of records, wit
   await expect(issued.getByLabel('Name')).toBeFocused();
   await issued.getByLabel('Name').fill('sites');
   const sites = hotline.card('sites');
-  await sites.getByLabel('Role in the store').fill('vendor-hosts');
+  await sites.getByLabel('Role in the store', { exact: true }).fill('vendor-hosts');
   await expect(tunnels).toContainText('There is no backup for when main is down.');
 
   await hotline.press('Add a certificate');
@@ -223,6 +223,28 @@ test('a secret store signs for sites and vouches for the signing of records, wit
   await hotline.press('Send to proxies');
   await hotline.sees('prod');
   await expect(page.getByRole('region', { name: 'Certificates' })).toContainText('Issued by main.');
+});
+
+test('a new role keeps the settings of an issued certificate that each proxy reads itself', async ({ hotline }) => {
+  const main = await hotline.hasSecretStore('main');
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [toSource],
+      telemetry: ownToSource,
+      secretStoreIds: [main],
+      certs: { sites: { issued: { secretStore: main, pkiMount: { env: 'PKI_MOUNT' }, pkiRole: 'vendor-hosts' } } },
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  const sites = hotline.card('sites');
+  await sites.getByLabel('Role in the store', { exact: true }).fill('all-hosts');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('certs › sites › issued › pkiRolevendor-hostsall-hosts');
 });
 
 test('the key of a certificate that signs others is not read from a secret store', async ({ hotline }) => {

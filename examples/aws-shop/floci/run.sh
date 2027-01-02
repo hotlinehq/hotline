@@ -70,8 +70,10 @@ export SSL_CERT_FILE="$PWD/out/tls/trusted.pem"
 echo "Starting the Hotline proxy"
 ./out/hotline-proxy run --config "$config" >out/proxy.log 2>&1 &
 proxy_pid=$!
-for _ in $(seq 100); do
-  curl -s -o /dev/null -m 1 http://127.0.0.1:8081/ && break
+# The port for health checks opens before the config is read; /readyz says
+# yes once the proxy takes calls.
+for _ in $(seq 300); do
+  curl -fs -o /dev/null -m 1 http://127.0.0.1:8081/readyz && break
   kill -0 "$proxy_pid" 2>/dev/null || { cat out/proxy.log; exit 1; }
   sleep 0.1
 done

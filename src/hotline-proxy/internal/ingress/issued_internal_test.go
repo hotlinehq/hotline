@@ -30,6 +30,17 @@ var _ = Describe("Certificates that a secret store issues", func() {
 		Expect(sut.Asked()).To(Equal(1))
 	})
 
+	It("are not shown once they have ended, also just after the store was asked in vain", func() {
+		sut.forStoreThatGoesDown()
+		first, err := sut.Handshake()
+		Expect(err).NotTo(HaveOccurred())
+		sut.PassUntil(first.Leaf.NotAfter.Add(-5 * time.Second))
+		Expect(sut.Handshake()).To(BeIdenticalTo(first))
+		sut.PassUntil(first.Leaf.NotAfter.Add(time.Second))
+		_, err = sut.Handshake()
+		Expect(err).To(MatchError(proxyconfig.ErrSecretStoreDown))
+	})
+
 	It("can be had for a site again after asking for it broke off", func() {
 		sut.forStoreThatPanicsFirst()
 		Expect(func() { _, _ = sut.Handshake() }).To(Panic())
@@ -40,13 +51,14 @@ var _ = Describe("Certificates that a secret store issues", func() {
 })
 
 // issuedSUT is the maker of certificates for one site, which a stand-in
-// secret store issues. It is the store too, and the clock: each handshake
-// tells the time once, just before it looks for its certificate.
+// secret store issues. It is the store too, and the clock.
 type issuedSUT struct {
 	clock.Clock
 	interceptor *interceptor
-	// answer runs before the store answers, with how often it was asked.
-	answer func(asked int32)
+	now         time.Time
+	// answer runs before the store answers, with how often it was asked,
+	// and its error is the store's answer.
+	answer func(asked int32) error
 	asked  atomic.Int32
 	// started are the handshakes still to come.
 	started sync.WaitGroup
@@ -56,7 +68,8 @@ type issuedSUT struct {
 // handshakes are on their way, and had a while to ask it too.
 func (s *issuedSUT) forStoreThatAnswersOnceAllWait(n int) {
 	another := make(chan struct{})
-	s.forStore(func(asked int32) {
+	s.started.Add(n)
+	s.forStore(func(asked int32) error {
 		if asked == 2 {
 			close(another)
 		}
@@ -65,36 +78,47 @@ func (s *issuedSUT) forStoreThatAnswersOnceAllWait(n int) {
 		case <-another:
 		case <-time.After(200 * time.Millisecond): // nobody else asks
 		}
+		return nil
 	})
-	s.started.Add(n)
+}
+
+// forStoreThatGoesDown is a store that is down from the second time on.
+func (s *issuedSUT) forStoreThatGoesDown() {
+	s.forStore(func(asked int32) error {
+		if asked == 1 {
+			return nil
+		}
+		return proxyconfig.ErrSecretStoreDown
+	})
 }
 
 // forStoreThatPanicsFirst is a store that only answers from the second time.
 func (s *issuedSUT) forStoreThatPanicsFirst() {
-	s.forStore(func(asked int32) {
+	s.forStore(func(asked int32) error {
 		if asked == 1 {
 			panic("asking broke off")
 		}
+		return nil
 	})
-	s.started.Add(2)
 }
 
-func (s *issuedSUT) forStore(answer func(asked int32)) {
+func (s *issuedSUT) forStore(answer func(asked int32) error) {
+	s.now = time.UnixMicro(1_700_000_000_000_000)
 	s.answer = answer
 	s.asked.Store(0)
 	s.interceptor = newInterceptor(&proxyconfig.Cert{Name: "sites", Issued: &proxyconfig.IssuingRole{}},
 		signing{issuer: s, slots: 8, clock: s, logger: slog.New(slog.DiscardHandler)})
 }
 
-// Now is the time of a handshake.
-func (s *issuedSUT) Now() time.Time {
-	s.started.Done()
-	return time.UnixMicro(1_700_000_000_000_000)
-}
+// Now is the time of the clock, and PassUntil moves it on.
+func (s *issuedSUT) Now() time.Time         { return s.now }
+func (s *issuedSUT) PassUntil(at time.Time) { s.now = at }
 
 // Issue is the store's answer.
 func (s *issuedSUT) Issue(_ *proxyconfig.IssuingRole, der []byte, life time.Duration) ([][]byte, error) {
-	s.answer(s.asked.Add(1))
+	if err := s.answer(s.asked.Add(1)); err != nil {
+		return nil, err
+	}
 	request, err := x509.ParseCertificateRequest(der)
 	if err != nil {
 		return nil, err
@@ -103,8 +127,7 @@ func (s *issuedSUT) Issue(_ *proxyconfig.IssuingRole, der []byte, life time.Dura
 	if err != nil {
 		return nil, err
 	}
-	start := time.UnixMicro(1_700_000_000_000_000)
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: start.Add(-time.Minute), NotAfter: start.Add(life), DNSNames: request.DNSNames}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: s.now.Add(-time.Minute), NotAfter: s.now.Add(life), DNSNames: request.DNSNames}
 	certificate, err := x509.CreateCertificate(rand.Reader, template, template, request.PublicKey, key)
 	return [][]byte{certificate}, err
 }
@@ -122,6 +145,7 @@ func (s *issuedSUT) HandshakesAtOnce(n int) []*tls.Certificate {
 	for i := range n {
 		apps.Go(func() {
 			defer GinkgoRecover()
+			s.started.Done()
 			certificate, err := s.Handshake()
 			Expect(err).NotTo(HaveOccurred())
 			certificates[i] = certificate

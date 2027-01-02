@@ -330,7 +330,11 @@ func (s *signer) renewed(slot slotKey, host string, kept leafSlot, now time.Time
 		s.leaves[slot] = leafSlot{host: host, cert: cert}
 	case kept.cert != nil && now.Before(kept.cert.Leaf.NotAfter):
 		cert, err = kept.cert, nil
-		s.leaves[slot] = leafSlot{host: host, cert: kept.cert, until: now.Add(refusedFor)}
+		until := now.Add(refusedFor)
+		if end := kept.cert.Leaf.NotAfter; end.Before(until) {
+			until = end
+		}
+		s.leaves[slot] = leafSlot{host: host, cert: kept.cert, until: until}
 	case !errors.Is(err, proxyconfig.ErrSecretStoreDown):
 		s.logger.Warn("the secret store gives no certificate for a site", "host", host, "cert", s.authority.Name, "problem", err.Error())
 		s.leaves[slot] = leafSlot{host: host, refused: err, until: now.Add(refusedFor)}

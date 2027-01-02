@@ -2,6 +2,7 @@ package openbao_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -9,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"net"
@@ -126,6 +128,13 @@ var _ = Describe("An OpenBao that is down", func() {
 		sut.ReachTimes(3)
 		Expect(strings.Count(sut.Log(), "trouble with a secret store")).To(Equal(1))
 		Expect(sut.Log()).To(ContainSubstring("connection reset"))
+	})
+
+	It("is logged once while the name server refuses to say where it is", func() {
+		sut := forStoresWithNameServerThatRefuses()
+		sut.ReachTimes(3)
+		Expect(strings.Count(sut.Log(), "trouble with a secret store")).To(Equal(1))
+		Expect(sut.Log()).To(ContainSubstring("read udp 10.0.0.53:53: read: connection refused"))
 	})
 
 	It("is logged with when its certificate ended, not with the time it is now", func() {
@@ -537,6 +546,20 @@ func forStoresOverTLS() *storesSUT {
 func forStoresOverTLSWithEndedCertificate() *storesSUT {
 	own := (&storesSUT{now: time.Now().Add(-2 * time.Hour)}).certificate("127.0.0.1")
 	return newStoresSUT(&own, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: own.Certificate[0]}))
+}
+
+// forStoresWithNameServerThatRefuses has no way to find the store. Go puts
+// the refusal in the error as text, with a port of this end that is another
+// one each time.
+func forStoresWithNameServerThatRefuses() *storesSUT {
+	s := forStores()
+	port := 40000
+	s.stores = openbao.New(openbao.Setup{Now: s.Now, Logger: slog.New(slog.NewTextHandler(s.log, nil)), ServiceAccount: s.account,
+		Dial: func(context.Context, string, string) (net.Conn, error) {
+			port++
+			return nil, &net.DNSError{Name: "bao.example", Err: fmt.Sprintf("read udp 10.0.0.7:%d->10.0.0.53:53: read: connection refused", port)}
+		}})
+	return s
 }
 
 func newStoresSUT(serverCert *tls.Certificate, cas []byte) *storesSUT {

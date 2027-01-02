@@ -140,7 +140,7 @@ bao write -field=certificate pki-records/root/generate/internal \
 bao write pki-records/cel/roles/batches @batches.json
 ```
 
-The role decides everything in the certificate: the name, four hours of life, and the policy, which is the long value (`2.25.268575753008719489395938004073652210132` as a certificate writes it). It takes only the public key from the proxy. In the proxy's config, `pkiMount` ends in `/cel`: `pki-records/cel`.
+The role decides everything in the certificate: the name, four hours of life, and the policy, which is the long value (`2.25.268575753008719489395938004073652210132` as a certificate writes it). It takes only the public key from the proxy. The name must be the proxy's `service.name`, which is `hotline-proxy` unless a label under `records.transform` changes it: the proxy refuses a certificate that names another, as `verify` would. Proxies with different names need a role each. In the proxy's config, `pkiMount` ends in `/cel`: `pki-records/cel`.
 
 Keep `ledger.batch.every` well below the life the role gives: the proxy looks for a new key at the end of each batch window.
 
@@ -153,7 +153,7 @@ Check records with `hotline-proxy verify <folder> --root-authority hotline-recor
 | At start, for a kept secret | It waits: `/livez` says yes, `/readyz` says no, and it starts once the store is back. |
 | While it runs, for a kept secret | It goes on with the value it last read, over a config reload too. |
 | A certificate for a site | The ones it has stay in use until they end, up to a day. A new site is signed by the fallback. Without one, the app's connection fails. |
-| A certificate for the hourly key | The fallback vouches. Without one, the key before signs on until its certificate ends, about three hours. After that, batch records are let go with a warning, and `verify` shows them missing. A role that gives less than four hours leaves less. |
+| A certificate for the hourly key | The fallback vouches. Without one, the key before signs on until its certificate ends, about three hours. After that, batch records are let go with a warning, and `verify` shows them missing. A role that gives less than four hours leaves less. After a reload that changes `service.name`, no key signs until the store has issued one for the new name. After one that changes only the store or the role, the key before signs until the new one is there. |
 
 A fallback may be another entry with `issued`, such as a second OpenBao, which may have a fallback itself, or a certificate authority from files. It signs only while the store cannot be reached or cannot answer. When the store says no, that is its rule, and the fallback does not get around it.
 

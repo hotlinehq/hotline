@@ -363,37 +363,37 @@ function leadsTo(from: PartLine, to: PartLine, certs: readonly PartLine[]): bool
 // key.
 function IssuedFields({ book, line, set, isRecords }: CertFieldsProps & { isRecords: boolean }): JSX.Element {
   const { lines, stores } = book;
-  const text = (name: string): string => {
-    const value = valueAt(line.value, ['issued', name]);
-    return typeof value === 'string' ? value : '';
-  };
-  const put = (name: string, value: string): void => {
-    // An empty text stays, as each of them is needed.
+  const at = (name: string): unknown => valueAt(line.value, ['issued', name]);
+  const put = (name: string, value: unknown): void => {
+    // An empty text stays, as each of them is needed, and so does a value that the
+    // proxy reads from elsewhere.
     set({
       ...line.value,
-      issued: { ...Object.fromEntries(issuedFields.map((each) => [each, text(each)])), [name]: value },
+      issued: Object.fromEntries(issuedFields.map((each) => [each, (each === name ? value : at(each)) ?? ''])),
     });
   };
-  const store = text('secretStore');
+  const named = at('secretStore');
+  const store = typeof named === 'string' ? named : '';
+  const mount = at('pkiMount');
   const backup = lines.certs.find(({ name }) => name === line.value['fallback']);
   const backups = lines.certs
     .filter((other) => other === backup || (!keyLeaves(other) && !leadsTo(other, line, lines.certs)))
     .map((other) => ({ value: other.name, label: `${other.name}, ${sourceOf(other, nameIn(stores))}` }));
   const storeName = nameIn(stores)(store);
   const engine = (
-    <Field
+    <SettingField
       label="Path of the certificate engine"
       hint={
         isRecords
           ? 'OpenBao needs a CEL role for signing records, so this ends in /cel. Your OpenBao admin has it.'
           : 'Your OpenBao admin has it.'
       }
-      value={text('pkiMount')}
-      placeholder={isRecords ? 'pki/cel' : 'pki'}
+      expects="The path."
+      kind={{ is: 'text', example: isRecords ? 'pki/cel' : 'pki' }}
+      value={mount}
       required
-      spellCheck={false}
-      onChange={(event) => {
-        put('pkiMount', event.target.value);
+      change={(path) => {
+        put('pkiMount', path);
       }}
     />
   );
@@ -401,24 +401,25 @@ function IssuedFields({ book, line, set, isRecords }: CertFieldsProps & { isReco
     <>
       <div className="fields">
         <NameField book={book} line={line} />
-        <Choice
+        <SettingField
           label="Issued by"
           hint="The key it signs with stays in the store."
-          value={store}
-          options={storeOptions(stores)}
+          expects="The ID of the secret store."
+          kind={{ is: 'choice', options: storeOptions(stores), byDefault: 'Pick a secret store' }}
+          value={named}
           change={(id) => {
             put('secretStore', id);
           }}
         />
-        <Field
+        <SettingField
           label="Role in the store"
           hint={`${isRecords ? 'Lets it issue for signing records only.' : 'Says which sites it may issue for.'} Your OpenBao admin has it.`}
-          value={text('pkiRole')}
-          placeholder="vendor-hosts"
+          expects="The role."
+          kind={{ is: 'text', example: 'vendor-hosts' }}
+          value={at('pkiRole')}
           required
-          spellCheck={false}
-          onChange={(event) => {
-            put('pkiRole', event.target.value);
+          change={(role) => {
+            put('pkiRole', role);
           }}
         />
         {isRecords && engine}
@@ -441,7 +442,7 @@ function IssuedFields({ book, line, set, isRecords }: CertFieldsProps & { isReco
           {`${backup.name} needs ${storeName} too, so it is no backup while ${storeName} is down. Files or another store are safer.`}
         </Note>
       )}
-      {!isRecords && <Fold set={countSet(text('pkiMount') === 'pki' ? undefined : text('pkiMount'))}>{engine}</Fold>}
+      {!isRecords && <Fold set={countSet(mount === 'pki' ? undefined : mount)}>{engine}</Fold>}
     </>
   );
 }
