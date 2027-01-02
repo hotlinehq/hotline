@@ -141,15 +141,17 @@ export function sourceOf(line: PartLine, nameOf: (store: string) => string): str
 export const isSameSource = (a: Reference, b: Reference): boolean =>
   a.from === 'secretStore' ? b.from === 'secretStore' && a.store === b.store && a.path === b.path : a.from === b.from;
 
-// storesIn are the ids of those stores that the lines name anywhere.
+// storesIn are the ids of those stores that the lines name anywhere. Where each proxy
+// reads on its machine which store it is, those of before stay, as it is one of them.
 export function storesIn(lines: SettingLines, stores: readonly { id: string }[]): string[] {
   const named = new Set<string>();
   const look = (value: unknown): void => {
     if (Array.isArray(value)) for (const each of value) look(each);
     else if (isValues(value))
       for (const [key, each] of Object.entries(value))
-        if (key === 'secretStore' && typeof each === 'string') named.add(each);
-        else look(each);
+        if (key !== 'secretStore') look(each);
+        else if (typeof each === 'string') named.add(each);
+        else for (const id of lines.secretStores) named.add(id);
   };
   look(Object.values({ ...lines, secretStores: [] }));
   return stores.filter(({ id }) => named.has(id)).map(({ id }) => id);

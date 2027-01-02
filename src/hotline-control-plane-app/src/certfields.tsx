@@ -22,7 +22,7 @@ import type { Option } from './fields.tsx';
 import { Field, Icon, Note } from './parts.tsx';
 import type { Place } from './place.ts';
 import type { SecretStore } from './read.ts';
-import { movedTo, referenceOf, referenceTo, valueAt, withValue } from './settings.ts';
+import { isValues, movedTo, referenceOf, referenceTo, valueAt, withValue } from './settings.ts';
 import type { PartLine, Reference, SettingLines } from './settings.ts';
 
 // CertBook is what every place that chooses a certificate needs of the form around it.
@@ -401,16 +401,30 @@ function IssuedFields({ book, line, set, isRecords }: CertFieldsProps & { isReco
     <>
       <div className="fields">
         <NameField book={book} line={line} />
-        <SettingField
-          label="Issued by"
-          hint="The key it signs with stays in the store."
-          expects="The ID of the secret store."
-          kind={{ is: 'choice', options: storeOptions(stores), byDefault: 'Pick a secret store' }}
-          value={named}
-          change={(id) => {
-            put('secretStore', id);
-          }}
-        />
+        {isValues(named) ? (
+          // Only an API writes this. The form does not offer it, as it could not tell
+          // which stores the proxy then needs.
+          <SettingField
+            label="Issued by"
+            hint="The key it signs with stays in the store."
+            expects="The ID of the secret store."
+            kind={{ is: 'choice', options: storeOptions(stores), byDefault: 'Pick a secret store' }}
+            value={named}
+            change={(id) => {
+              put('secretStore', id);
+            }}
+          />
+        ) : (
+          <Choice
+            label="Issued by"
+            hint="The key it signs with stays in the store."
+            value={store}
+            options={storeOptions(stores)}
+            change={(id) => {
+              put('secretStore', id);
+            }}
+          />
+        )}
         <SettingField
           label="Role in the store"
           hint={`${isRecords ? 'Lets it issue for signing records only.' : 'Says which sites it may issue for.'} Your OpenBao admin has it.`}

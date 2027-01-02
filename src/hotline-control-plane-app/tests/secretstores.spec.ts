@@ -247,6 +247,27 @@ test('a new role keeps the settings of an issued certificate that each proxy rea
   await expect(hotline.rows()).toHaveText('certs › sites › issued › pkiRolevendor-hostsall-hosts');
 });
 
+test('a config keeps its stores when each proxy reads which one issues a certificate', async ({ hotline }) => {
+  const main = await hotline.hasSecretStore('main');
+  await hotline.hasProxyConfig(
+    'prod',
+    {},
+    {
+      listeners: { apps: { address: 'tcp://:8080' } },
+      exporters: [toSource],
+      telemetry: ownToSource,
+      secretStoreIds: [main],
+      certs: { sites: { issued: { secretStore: { env: 'STORE' }, pkiMount: 'pki', pkiRole: 'vendor-hosts' } } },
+    },
+  );
+  await hotline.as('admin');
+  await hotline.opensProxyConfig('prod');
+  await hotline.press('Change');
+  await hotline.card('sites').getByLabel('Role in the store', { exact: true }).fill('all-hosts');
+  await hotline.press('Review');
+  await expect(hotline.rows()).toHaveText('certs › sites › issued › pkiRolevendor-hostsall-hosts');
+});
+
 test('the key of a certificate that signs others is not read from a secret store', async ({ hotline }) => {
   await hotline.hasSecretStore('main');
   await hotline.hasProxyConfig('prod');
