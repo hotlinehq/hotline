@@ -280,6 +280,12 @@ test('a config keeps its stores when each proxy reads which one issues a certifi
   await hotline.press('Review');
   await expect(hotline.row('secretStores › names › openbao › address')).toBeVisible();
   await expect(hotline.row('secretStores › main › openbao › address')).toHaveCount(0);
+
+  await hotline.press('Edit');
+  await sites.getByRole('button', { name: /^Value source for Issued by/ }).click();
+  await sites.getByRole('menuitemradio', { name: 'Type the value here' }).click();
+  await hotline.press('Review');
+  await expect(hotline.row('certs › sites › issued › secretStore')).toContainText('main');
 });
 
 test('the key of a certificate that signs others is not read from a secret store', async ({ hotline }) => {

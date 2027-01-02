@@ -415,7 +415,8 @@ function IssuedFields({ book, line, set, isRecords }: CertFieldsProps & { isReco
             kind={{ is: 'choice', options: storeOptions(stores), byDefault: 'Pick a secret store' }}
             value={named}
             change={(id) => {
-              put('secretStore', id);
+              // Typed here again, it is the first store until another one is picked.
+              put('secretStore', id ?? stores[0]?.id);
             }}
           />
         ) : (
