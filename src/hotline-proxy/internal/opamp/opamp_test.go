@@ -68,7 +68,7 @@ var _ = Describe("Connecting to the control plane", func() {
 			sut.Connect()
 			Expect(sut.Identity("process.runtime.name")).To(Equal("go"))
 			Expect(sut.Identity("process.runtime.version")).To(Equal(runtime.Version()))
-			Expect(sut.Attribute("process.runtime.version")).To(BeEmpty(), "an older server would count it as a tag")
+			Expect(sut.Attribute("process.runtime.version")).To(BeEmpty(), "the server would read it as a tag")
 		})
 
 		It("sends the token it reads, as a bearer token", func() {

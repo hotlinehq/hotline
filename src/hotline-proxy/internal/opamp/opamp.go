@@ -414,9 +414,8 @@ func (a *Agent) describe(version string) *protobufs.AgentDescription {
 			text("service.version", a.settings.Version),
 			// The Go the proxy was built with, under OpenTelemetry's own
 			// names, so the server can show which proxies still run an old
-			// one. It goes with the version, not the tags: an older server
-			// counts every other attribute as a tag, and refuses a proxy
-			// with more than 20.
+			// one. It goes with the version, not the tags, as the server
+			// reads every other attribute as a tag.
 			text("process.runtime.name", "go"),
 			text("process.runtime.version", runtime.Version()),
 		},
