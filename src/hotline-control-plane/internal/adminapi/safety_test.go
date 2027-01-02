@@ -256,8 +256,8 @@ func (o fileOperation) BodyWith(ids map[string]string) string {
 	if _, has := example["apiIds"]; has {
 		example["apiIds"] = []string{ids["apiId"]}
 	}
-	if _, has := example["certificateIds"]; has {
-		example["certificateIds"] = []string{ids["certificateId"]}
+	if _, has := example["secretStoreIds"]; has {
+		example["secretStoreIds"] = []string{ids["secretStoreId"]}
 	}
 	body, err := json.Marshal(example)
 	Expect(err).NotTo(HaveOccurred())
@@ -337,7 +337,7 @@ func (s twoOrganizations) fill(name string) (id string, admin, viewer browserSUT
 		"proxyTokenId": s.ProxyTokens(id)[0].ID.String(),
 		"specId":       latest[0].Spec.String(), "specVersionId": latest[0].ID.String(),
 		"readySpecVersionId": ready.String(),
-		"certificateId":      partOf(admin.call(http.MethodPost, "/api/v1/certificates", `{"name":"`+name+`","settings":{"cert":"a.pem","key":"a.key"}}`), "id"),
+		"secretStoreId":      partOf(admin.call(http.MethodPost, "/api/v1/secret-stores", `{"name":"`+name+`","settings":{"openbao":{"address":"https://bao.acme.example:8200","login":{"kubernetes":{"role":"hotline-proxy"}}}}}`), "id"),
 	}
 	return id, admin, viewer
 }

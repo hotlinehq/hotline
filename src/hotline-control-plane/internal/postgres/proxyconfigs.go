@@ -16,12 +16,12 @@ func (s *Store) SaveProxyConfig(ctx context.Context, by uuid.UUID, config proxyc
 	settings, _ := json.Marshal(config.Settings)
 	return s.asEditor(ctx, by, config.Organization, func(tx pgx.Tx) error {
 		all, err := newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, config.Organization))
-		var parts []proxyconfigs.Part
+		var secretStores []proxyconfigs.SecretStore
 		if err == nil {
-			parts, err = partsOf(tx.Query(ctx, selectParts, config.Organization))
+			secretStores, err = secretStoresOf(tx.Query(ctx, selectStores, config.Organization))
 		}
 		if err == nil {
-			err = config.Check(all, parts)
+			err = config.Check(all, secretStores)
 		}
 		return do(ctx, tx, err, insertProxyConfig(config, settings))
 	})
@@ -34,30 +34,30 @@ func insertProxyConfig(config proxyconfigs.ProxyConfig, settings []byte) stateme
 	}
 }
 
-func (s *Store) SavePart(ctx context.Context, by uuid.UUID, part proxyconfigs.Part, configs []proxyconfigs.ProxyConfig) error {
+func (s *Store) SaveSecretStore(ctx context.Context, by uuid.UUID, store proxyconfigs.SecretStore, configs []proxyconfigs.ProxyConfig) error {
 	// They came as JSON, so they can be written as it.
-	settings, _ := json.Marshal(part.Settings)
-	return s.asEditor(ctx, by, part.Organization, func(tx pgx.Tx) error {
-		parts, err := partsOf(tx.Query(ctx, selectParts, part.Organization))
+	settings, _ := json.Marshal(store.Settings)
+	return s.asEditor(ctx, by, store.Organization, func(tx pgx.Tx) error {
+		secretStores, err := secretStoresOf(tx.Query(ctx, selectStores, store.Organization))
 		if err == nil {
-			err = part.Check(parts)
+			err = store.Check(secretStores)
 		}
-		parts = append(slices.DeleteFunc(parts, func(other proxyconfigs.Part) bool { return other.ID == part.ID }), part)
+		secretStores = append(slices.DeleteFunc(secretStores, func(other proxyconfigs.SecretStore) bool { return other.ID == store.ID }), store)
 		var all []proxyconfigs.ProxyConfig
 		if err == nil {
-			all, err = newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, part.Organization))
+			all, err = newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, store.Organization))
 		}
 		if err == nil {
-			err = part.CheckChange(all, configs)
+			err = store.CheckChange(all, configs)
 		}
 		statements := []statement{{`
-			INSERT INTO config_parts (id, organization_id, kind, name, settings, version, changed_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO secret_stores (id, organization_id, name, settings, version, changed_at) VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (id) DO UPDATE SET name = excluded.name, settings = excluded.settings, version = excluded.version, changed_at = excluded.changed_at`,
-			[]any{part.ID, part.Organization, part.Kind, part.Name, string(settings), part.Version, part.ChangedAt},
+			[]any{store.ID, store.Organization, store.Name, string(settings), store.Version, store.ChangedAt},
 		}}
 		for _, config := range configs {
 			if err == nil {
-				err = config.Check(all, parts)
+				err = config.Check(all, secretStores)
 			}
 			written, _ := json.Marshal(config.Settings)
 			statements = append(statements, insertProxyConfig(config, written))
@@ -66,36 +66,36 @@ func (s *Store) SavePart(ctx context.Context, by uuid.UUID, part proxyconfigs.Pa
 	})
 }
 
-const selectParts = "SELECT id, organization_id, kind, name, settings, version, changed_at FROM config_parts WHERE organization_id = $1 ORDER BY kind, name"
+const selectStores = "SELECT id, organization_id, name, settings, version, changed_at FROM secret_stores WHERE organization_id = $1 ORDER BY name"
 
-// partsOf takes what a query gives as it is.
-func partsOf(rows pgx.Rows, _ error) ([]proxyconfigs.Part, error) {
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (proxyconfigs.Part, error) {
-		var part proxyconfigs.Part
+// secretStoresOf takes what a query gives as it is.
+func secretStoresOf(rows pgx.Rows, _ error) ([]proxyconfigs.SecretStore, error) {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (proxyconfigs.SecretStore, error) {
+		var store proxyconfigs.SecretStore
 		var settings string
-		err := row.Scan(&part.ID, &part.Organization, &part.Kind, &part.Name, &settings, &part.Version, &part.ChangedAt)
-		part.ChangedAt = part.ChangedAt.UTC()
+		err := row.Scan(&store.ID, &store.Organization, &store.Name, &settings, &store.Version, &store.ChangedAt)
+		store.ChangedAt = store.ChangedAt.UTC()
 		if err == nil {
-			err = json.Unmarshal([]byte(settings), &part.Settings)
+			err = json.Unmarshal([]byte(settings), &store.Settings)
 		}
-		return part, err
+		return store, err
 	})
 }
 
-func (s *Store) Parts(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.Part, error) {
-	return partsOf(s.pool.Query(ctx, selectParts, organization))
+func (s *Store) SecretStores(ctx context.Context, organization uuid.UUID) ([]proxyconfigs.SecretStore, error) {
+	return secretStoresOf(s.pool.Query(ctx, selectStores, organization))
 }
 
-func (s *Store) DeletePart(ctx context.Context, by, organization uuid.UUID, kind proxyconfigs.Kind, id uuid.UUID) error {
+func (s *Store) DeleteSecretStore(ctx context.Context, by, organization, id uuid.UUID) error {
 	return s.asEditor(ctx, by, organization, func(tx pgx.Tx) error {
 		all, err := newestProxyConfigs(tx.Query(ctx, selectNewestProxyConfigs, organization))
 		if err == nil {
-			err = proxyconfigs.Part{ID: id}.CheckDelete(all)
+			err = proxyconfigs.SecretStore{ID: id}.CheckDelete(all)
 		}
 		if err != nil {
 			return err
 		}
-		return changeOne(ctx, tx, proxyconfigs.ErrPartNotFound, "DELETE FROM config_parts WHERE organization_id = $1 AND kind = $2 AND id = $3", organization, kind, id)
+		return changeOne(ctx, tx, proxyconfigs.ErrSecretStoreNotFound, "DELETE FROM secret_stores WHERE organization_id = $1 AND id = $2", organization, id)
 	})
 }
 

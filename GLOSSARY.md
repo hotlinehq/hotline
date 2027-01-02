@@ -133,8 +133,16 @@ The proxy's own port for health checks (`/livez`, `/readyz`), set in the `admin`
 _Avoid_: management port, metrics port
 
 **Cert**:
-A named certificate and key pair under `certs`. Where it is used, `mode` says whether it is shown as it is (`serve`) or used as a certificate authority (`sign`): a certificate whose key signs a new certificate for each vendor name, which the apps must trust.
+A named certificate and key pair under `certs`, each read from a file, a variable or a secret store; or **issued**, when a secret store makes a certificate for each site or key that needs one. Where it is used, `mode` says whether it is shown as it is (`serve`) or used as a certificate authority (`sign`): a certificate whose key signs a new certificate for each vendor name, which the apps must trust.
 _Avoid_: issuer, in both its meanings: our signing pair (the old `issuers` section) and the authority that signed a vendor's certificate. Say "certificate authority", with "our" or "the vendor's" in front. Also avoid: CA cert, keypair
+
+**Secret store**:
+A service outside the proxy, named under `secretStores`, that the proxy itself logs in to for secret values and certificates. OpenBao is the first kind.
+_Avoid_: issuer, vault (ours is the place for the hourly key), provider, backend
+
+**Fallback**:
+The entry of `certs` that signs in place of an issued one while its secret store is down. It never signs what the store refuses.
+_Avoid_: backup, secondary
 
 **Config reload**:
 Reading the config, specs, overlays, keys and certs again while running, every few seconds, at once on a `HUP` signal, or when the control plane sends a new config, without dropping calls. Only the parts that changed are started again: a listener whose port and kind stay keeps its port.
@@ -153,7 +161,7 @@ A proxy that runs a config from the control plane while no proxy config is for i
 _Avoid_: idle (that one never had a proxy config, or was told to take no calls), stale, detached
 
 **Control plane**:
-A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }` or `{ file: path }`, that the proxy looks up on its own machine.
+A server that hands each proxy its config, in place of a config file, and hears back whether the proxy applied it and whether it is healthy. The proxy reaches it with the `--opamp-` flags. It never sends secrets: a secret in its config is only a name, `{ env: NAME }`, `{ file: path }` or a place in a secret store, that the proxy looks up itself.
 _Avoid_: management server, config server, fleet manager
 
 **Browser app**:
@@ -441,7 +449,7 @@ The record that closes a batch, `hotline.ledger.batch`: the batch, signed once b
 _Avoid_: drop record (a separate record it once replaced), batch log
 
 **Batch certificate**:
-The certificate of the hourly key that signs the batch records, naming the service and the key's hour, and marked "not an authority". Signed by the key itself, so it vouches for nothing outside the folder, or by the authority `ledger.signing.cert` names. Kept, with the authorities above it, in a **batch certificate record**, `hotline.batch_certificate`, one for each hourly key, which each batch record points to by its fingerprint, `tls.server.hash.sha256`.
+The certificate of the hourly key that signs the batch records, naming the service and the key's hour, and marked "not an authority". Signed by the key itself, so it vouches for nothing outside the folder, or by the authority `ledger.signing.cert` names, on the proxy's machine or in a secret store. Kept, with the authorities above it, in a **batch certificate record**, `hotline.batch_certificate`, one for each hourly key, which each batch record points to by its fingerprint, `tls.server.hash.sha256`.
 _Avoid_: cert, key certificate
 
 **Authority**:

@@ -92,6 +92,11 @@ Feature: The code still follows the decision log
       Then the file src/hotline-spec/go.mod does not hold "hotline-proxy v"
       And the file src/hotline-spec/go.mod does not hold "hotline-proxy-config"
 
+    Scenario: secret-stores. Only the wiring knows that a secret store is an OpenBao
+      Then the text "hotline-proxy/internal/openbao" is in proxy code only in internal/proxy/secretstores.go
+      And the text "X-Vault-Token" is in proxy code only in internal/openbao/client.go
+      And the file src/hotline-proxy-config/certs.go holds "may not be read from a secret store"
+
     Scenario: control-plane. A proxy asks about an ID it has not seen, and the call's record waits
       Then the proxy code in internal/opamp/asking.go holds "io.github.hotlinehq.integrations"
       And the proxy code in internal/record/checked.go holds "hotline.integration.state"

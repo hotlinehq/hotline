@@ -14,68 +14,68 @@ import (
 func (s *Store) SaveProxyConfig(_ context.Context, by uuid.UUID, config proxyconfigs.ProxyConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := cmp.Or(s.startChange(by, config.Organization), config.Check(s.newestProxyConfigs(config.Organization), s.partsOf(config.Organization))); err != nil {
+	if err := cmp.Or(s.startChange(by, config.Organization), config.Check(s.newestProxyConfigs(config.Organization), s.secretStoresOf(config.Organization))); err != nil {
 		return err
 	}
 	s.proxyConfigs = append(s.proxyConfigs, config)
 	return nil
 }
 
-func (s *Store) SavePart(_ context.Context, by uuid.UUID, part proxyconfigs.Part, configs []proxyconfigs.ProxyConfig) error {
+func (s *Store) SaveSecretStore(_ context.Context, by uuid.UUID, store proxyconfigs.SecretStore, configs []proxyconfigs.ProxyConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	parts := s.partsOf(part.Organization)
-	if err := cmp.Or(s.startChange(by, part.Organization), part.Check(parts)); err != nil {
+	secretStores := s.secretStoresOf(store.Organization)
+	if err := cmp.Or(s.startChange(by, store.Organization), store.Check(secretStores)); err != nil {
 		return err
 	}
-	parts = append(slices.DeleteFunc(parts, func(other proxyconfigs.Part) bool { return other.ID == part.ID }), part)
-	all := s.newestProxyConfigs(part.Organization)
-	if err := part.CheckChange(all, configs); err != nil {
+	secretStores = append(slices.DeleteFunc(secretStores, func(other proxyconfigs.SecretStore) bool { return other.ID == store.ID }), store)
+	all := s.newestProxyConfigs(store.Organization)
+	if err := store.CheckChange(all, configs); err != nil {
 		return err
 	}
 	for _, config := range configs {
-		if err := config.Check(all, parts); err != nil {
+		if err := config.Check(all, secretStores); err != nil {
 			return err
 		}
 	}
-	s.parts[part.ID] = part
+	s.secretStores[store.ID] = store
 	s.proxyConfigs = append(s.proxyConfigs, configs...)
 	return nil
 }
 
-func (s *Store) partsOf(organization uuid.UUID) []proxyconfigs.Part {
-	var parts []proxyconfigs.Part
-	for _, part := range s.parts {
-		if part.Organization == organization {
-			parts = append(parts, part)
+func (s *Store) secretStoresOf(organization uuid.UUID) []proxyconfigs.SecretStore {
+	var secretStores []proxyconfigs.SecretStore
+	for _, store := range s.secretStores {
+		if store.Organization == organization {
+			secretStores = append(secretStores, store)
 		}
 	}
-	slices.SortFunc(parts, func(a, b proxyconfigs.Part) int {
-		return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Name, b.Name))
+	slices.SortFunc(secretStores, func(a, b proxyconfigs.SecretStore) int {
+		return cmp.Compare(a.Name, b.Name)
 	})
-	return parts
+	return secretStores
 }
 
-func (s *Store) Parts(_ context.Context, organization uuid.UUID) ([]proxyconfigs.Part, error) {
+func (s *Store) SecretStores(_ context.Context, organization uuid.UUID) ([]proxyconfigs.SecretStore, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.partsOf(organization), nil
+	return s.secretStoresOf(organization), nil
 }
 
-func (s *Store) DeletePart(_ context.Context, by, organization uuid.UUID, kind proxyconfigs.Kind, id uuid.UUID) error {
+func (s *Store) DeleteSecretStore(_ context.Context, by, organization, id uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.startChange(by, organization); err != nil {
 		return err
 	}
-	part, found := s.parts[id]
-	if !found || part.Organization != organization || part.Kind != kind {
-		return proxyconfigs.ErrPartNotFound
+	store, found := s.secretStores[id]
+	if !found || store.Organization != organization {
+		return proxyconfigs.ErrSecretStoreNotFound
 	}
-	if err := part.CheckDelete(s.newestProxyConfigs(organization)); err != nil {
+	if err := store.CheckDelete(s.newestProxyConfigs(organization)); err != nil {
 		return err
 	}
-	delete(s.parts, id)
+	delete(s.secretStores, id)
 	return nil
 }
 

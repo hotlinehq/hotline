@@ -897,6 +897,9 @@ type loader struct {
 	down     []error
 	warnings []string
 	problems []error
+	// certain are the problems that stay when the values around them are
+	// only known on the proxy's machine.
+	certain []error
 	// referenced are the values read from a reference, each
 	// with the reference it came from, which problems show in its place.
 	referenced map[string]string
@@ -1109,6 +1112,14 @@ func (l *loader) problem(format string, args ...any) {
 	if len(l.problems) <= mostProblems {
 		l.problems = append(l.problems, invalid{reason: fmt.Sprintf(format, args...)})
 	}
+}
+
+// certainProblem is a problem whatever the values are that only the
+// proxy's machine can tell, such as a secret written out in the config.
+func (l *loader) certainProblem(format string, args ...any) {
+	problems := len(l.problems)
+	l.problem(format, args...)
+	l.certain = append(l.certain, l.problems[problems:]...)
 }
 
 // invalid is a problem of the config: ErrInvalid, and what is wrong.

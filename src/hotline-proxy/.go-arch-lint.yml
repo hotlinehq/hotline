@@ -41,6 +41,7 @@ components:
   notary: { in: internal/notary }
   onetime: { in: internal/onetime }
   opamp: { in: internal/opamp }
+  openbao: { in: internal/openbao }
   panics: { in: internal/panics }
   probe: { in: internal/probe }
   proxy: { in: internal/proxy }
@@ -125,6 +126,7 @@ deps:
       - logctx
       - notary
       - onetime
+      - openbao
       - panics
       - probe
       - record

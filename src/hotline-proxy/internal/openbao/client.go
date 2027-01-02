@@ -5,7 +5,8 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -54,7 +55,7 @@ type client struct {
 	kept   map[string]*secret
 	mounts map[string]mount
 	// looked is when the secrets were last looked at, and missed says
-	// that the store was needed since while it was down.
+	// that it was needed since while it was down or refused the login.
 	looked time.Time
 	missed bool
 	// down is the error of a store that could not be reached, and until
@@ -65,7 +66,8 @@ type client struct {
 	problem   string
 }
 
-// secret is what is kept at a path, or why the store no longer gives it,
+// secret is what was last read at a path, nil before the first time, why the
+// store does not give it now,
 // and whether the load under way, or the last one, read it.
 type secret struct {
 	fields  map[string]string
@@ -118,10 +120,18 @@ func (c *client) read(path string) (map[string]string, error) {
 		c.kept[path] = &secret{fields: fields, used: true}
 		return fields, nil
 	}
+	before := c.kept[path]
 	if !errors.Is(err, proxyconfig.ErrSecretStoreDown) {
+		// It is looked at from now on, so the config is loaded again once
+		// the secret is there.
+		if before == nil {
+			before = &secret{}
+			c.kept[path] = before
+		}
+		before.refusal, before.used = err.Error(), true
 		return nil, err
 	}
-	if before := c.kept[path]; before != nil {
+	if before != nil && before.fields != nil {
 		before.used = true
 		return before.fields, nil
 	}
@@ -129,15 +139,16 @@ func (c *client) read(path string) (map[string]string, error) {
 	return nil, err
 }
 
-// miss notes that the store was needed while it was down.
+// miss notes that the store was needed while it was down, or while it
+// refused the login.
 func (c *client) miss() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.missed = true
 }
 
-// keep forgets what the last load did not read.
-func (c *client) keep() {
+// forgetUnread forgets what the last load did not read.
+func (c *client) forgetUnread() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	maps.DeleteFunc(c.kept, func(_ string, s *secret) bool { return !s.used })
@@ -146,16 +157,16 @@ func (c *client) keep() {
 	}
 }
 
-// changed looks at every secret read, once a minute, and says whether one
+// changed looks at every secret read, once a minute or as soon as a store
+// that was down may be asked again, and says whether one
 // is another now, or the store is back after a read it missed.
 func (c *client) changed() bool {
 	now := c.setup.Now()
 	c.mu.Lock()
-	wait := lookEvery
+	due := now.Sub(c.looked) >= lookEvery
 	if c.down != nil {
-		wait = downFor
+		due = !now.Before(c.downUntil)
 	}
-	due := now.Sub(c.looked) >= wait
 	if due {
 		c.looked = now
 	}
@@ -195,9 +206,20 @@ func (c *client) look(path string, s *secret) bool {
 	return changed
 }
 
-// reach makes sure the proxy is logged in.
+// reach makes sure the proxy is logged in. A store that was down is asked
+// something, as the login of before may still be good while it is down.
 func (c *client) reach() error {
-	_, err := c.login.token()
+	token, err := c.login.token()
+	c.mu.Lock()
+	wasDown := c.down != nil
+	c.mu.Unlock()
+	if err == nil && wasDown {
+		// Any answer will do, a no too: not every login may ask this.
+		err = c.send(http.MethodGet, "auth/token/lookup-self", token, nil, &struct{}{})
+		if errors.Is(err, ErrRefused) {
+			err = nil
+		}
+	}
 	return c.noted(err)
 }
 
@@ -208,7 +230,7 @@ func (c *client) fetch(path string) (map[string]string, error) {
 		return nil, err
 	}
 	var answer struct {
-		Data json.RawMessage `json:"data"`
+		Data jsontext.Value `json:"data"`
 	}
 	full := path
 	if engine.versioned {
@@ -220,22 +242,22 @@ func (c *client) fetch(path string) (map[string]string, error) {
 	data := answer.Data
 	if engine.versioned {
 		var version struct {
-			Data json.RawMessage `json:"data"`
+			Data jsontext.Value `json:"data"`
 		}
 		_ = json.Unmarshal(data, &version) // what is no object has no fields
 		data = version.Data
 	}
-	var values map[string]any
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	_ = d.Decode(&values) // what is no object has no fields
+	var values map[string]jsontext.Value
+	_ = json.Unmarshal(data, &values) // what is no object has no fields
 	fields := map[string]string{}
 	for name, value := range values {
-		switch value := value.(type) {
-		case string:
-			fields[name] = value
-		case json.Number, bool:
-			fields[name] = fmt.Sprint(value)
+		switch value.Kind() {
+		case '"':
+			var text string
+			_ = json.Unmarshal(value, &text) // it is a text
+			fields[name] = text
+		case '0', 't', 'f':
+			fields[name] = string(value)
 		}
 	}
 	return fields, nil
@@ -269,7 +291,7 @@ func (c *client) mountOf(path string) (string, mount, error) {
 
 // issue has the role sign the request, in DER form, and gives the
 // certificate and those above it.
-func (c *client) issue(issued *proxyconfig.Issued, request []byte, life time.Duration) ([][]byte, error) {
+func (c *client) issue(issued *proxyconfig.IssuingRole, request []byte, life time.Duration) ([][]byte, error) {
 	csr := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: request})
 	var answer struct {
 		Data struct {
@@ -429,11 +451,4 @@ func (c *client) noted(err error) error {
 		c.logger.Info("the secret store answers again")
 	}
 	return err
-}
-
-// trouble is what is wrong with the store, empty while it answers.
-func (c *client) trouble() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.problem
 }

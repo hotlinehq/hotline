@@ -44,7 +44,7 @@ var ErrWrongCertificate = errors.New("vault: the secret store issued a certifica
 const (
 	// issuedLife is how long a certificate of a secret store is asked to
 	// be valid: longer than a key is used, so the key can sign on while
-	// the store cannot be reached (Peter, 2027-01-02).
+	// the store cannot be reached.
 	issuedLife = 4 * time.Hour
 	// askAgain is how long after a store gave no certificate it is asked
 	// again.
@@ -57,7 +57,7 @@ const (
 // proxyconfig.ErrSecretStoreDown when the store is down, and another one
 // when it refuses.
 type Issuer interface {
-	Issue(issued *proxyconfig.Issued, request []byte, life time.Duration) ([][]byte, error)
+	Issue(issued *proxyconfig.IssuingRole, request []byte, life time.Duration) ([][]byte, error)
 }
 
 // HourlyKeys is how the vault makes its keys: the service their
@@ -101,6 +101,9 @@ type Vault struct {
 	// when to try again after one could not be.
 	making bool
 	askAt  time.Time
+	// problem is why the last one could not be, as it was logged; empty
+	// after one that could.
+	problem string
 	// background are the keys being made.
 	background sync.WaitGroup
 }
@@ -115,10 +118,16 @@ func New(life time.Duration, issuer Issuer, logger *slog.Logger, setup HourlyKey
 
 // Signer is the signer to use at now, under setup: the one in use, or a
 // new one, made at now, when the one in use is life old or was made under
-// another setup.
+// another setup. A key whose certificate a secret store issued is replaced
+// sooner when two thirds of the certificate's life are over.
 func (v *Vault) Signer(setup HourlyKeys, now time.Time) Signer {
 	v.mu.Lock()
 	due := now.Sub(v.made) >= v.life || !setup.same(v.setup)
+	if setup.Authority != nil && setup.Authority.Issued != nil {
+		// Its role may make a certificate shorter than a key's life, and a
+		// new one takes a while.
+		due = due || now.Sub(v.made) >= v.ends.Sub(v.made)*2/3
+	}
 	if due && setup.Authority != nil && setup.Authority.Issued != nil {
 		defer v.mu.Unlock()
 		if !v.making && !now.Before(v.askAt) {
@@ -153,9 +162,14 @@ func (v *Vault) make(setup HourlyKeys, now time.Time) {
 	v.making = false
 	if err != nil && setup.Authority != nil && setup.Authority.Issued != nil {
 		v.askAt = now.Add(askAgain)
-		v.logger.Warn("no new key to sign the ledger with", "cert", setup.Authority.Name, "problem", err.Error(), "key_in_use_until", v.ends)
+		// It is tried again every few seconds, and logged once.
+		if problem := err.Error(); problem != v.problem {
+			v.problem = problem
+			v.logger.Warn("no new key to sign the ledger with", "cert", setup.Authority.Name, "problem", problem, "key_in_use_until", v.ends)
+		}
 		return
 	}
+	v.problem = ""
 	if err != nil {
 		signer = failing(err)
 	}
@@ -207,10 +221,7 @@ func (v *Vault) newSigner(setup HourlyKeys, made time.Time) (Signer, time.Time, 
 	if err != nil {
 		return Signer{}, time.Time{}, err
 	}
-	leaf, err := x509.ParseCertificate(chain[0])
-	if err != nil {
-		return Signer{}, time.Time{}, err
-	}
+	leaf, _ := x509.ParseCertificate(chain[0]) // certify made it, or checked it
 	texts := make([]string, len(chain))
 	for i, der := range chain {
 		texts[i] = base64.StdEncoding.EncodeToString(der)
@@ -271,11 +282,11 @@ func (v *Vault) certify(service string, authority *proxyconfig.Cert, key crypto.
 // issued has the store issue the key's certificate, and checks that it is
 // one for signing batches, as verify does.
 func (v *Vault) issued(service string, authority *proxyconfig.Cert, key crypto.Signer, made time.Time) ([][]byte, error) {
+	var chain [][]byte
 	request, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: service}}, key)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		chain, err = v.issuer.Issue(authority.Issued, request, issuedLife)
 	}
-	chain, err := v.issuer.Issue(authority.Issued, request, issuedLife)
 	if err != nil {
 		return nil, err
 	}

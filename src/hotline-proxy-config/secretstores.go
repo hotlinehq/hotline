@@ -104,7 +104,8 @@ type openBaoFile struct {
 }
 
 // secretStores reads the secretStores section. Each store is in the result
-// by name, also one with a problem, so what names it is not a problem too.
+// by name, also one with a problem, so what names it is not a problem too;
+// one without a good address holds no OpenBao, so it is never asked.
 func (l *loader) secretStores(written map[string]*secretStoreFile) map[string]*SecretStore {
 	stores := map[string]*SecretStore{}
 	for _, name := range slices.Sorted(maps.Keys(written)) {
@@ -122,24 +123,31 @@ func (l *loader) secretStores(written map[string]*secretStoreFile) map[string]*S
 	return stores
 }
 
+// openBao reads how to reach an OpenBao, nil without a good address.
 func (l *loader) openBao(label string, f *openBaoFile) *OpenBao {
 	b := &OpenBao{Namespace: strings.Trim(f.Namespace, "/"), Login: l.openBaoLogin(label+": login", f)}
 	u, err := url.Parse(f.Address)
+	good := err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https")
 	switch {
-	case err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https":
+	case strings.ContainsAny(f.Address, "@?#"):
+		// What stands before an @, or after the others, may be a secret,
+		// also in an address that is wrong otherwise.
+		l.certainProblem("%s: the address may hold no user name, password or query", label)
+	case !good:
 		l.problem("%s needs an address, as https://host:port", label)
-	case u.User != nil || u.RawQuery != "" || u.Fragment != "":
-		l.problem("%s: the address may hold no user name, password or query", label)
 	case u.Scheme == "http":
 		l.warnings = append(l.warnings, label+": its address is http://, so logins and secrets travel unprotected; use https://")
 	}
-	b.Address = strings.TrimRight(f.Address, "/")
 	if f.CACert != "" && l.machine != nil {
 		b.CAs = l.authorities(label+": caCert", f.CACert)
 	}
 	if strings.ContainsAny(b.Namespace, "\r\n") {
 		l.problem("%s: the namespace may not hold a line break", label)
 	}
+	if !good {
+		return nil
+	}
+	b.Address = strings.TrimRight(f.Address, "/")
 	return b
 }
 
@@ -201,10 +209,13 @@ func (l *loader) needed(label, value string) string {
 }
 
 // pathInStore checks a path the config names in a store: it becomes part
-// of an address, so it may not lead out of its place there.
-func (l *loader) pathInStore(label, path string) {
+// of an address, so it may not lead out of its place there. It says
+// whether the path is fine.
+func (l *loader) pathInStore(label, path string) bool {
 	if strings.ContainsAny(path, "?#%\\") || strings.ContainsFunc(path, func(r rune) bool { return r <= ' ' || r == 0x7f }) ||
 		strings.HasPrefix(path, "/") || strings.HasSuffix(path, "/") || slices.ContainsFunc(strings.Split(path, "/"), func(part string) bool { return part == "." || part == ".." || part == "" && path != "" }) {
 		l.problem("%s: %q is not a path in a secret store, such as secret/hotline/otlp", label, path)
+		return false
 	}
+	return true
 }

@@ -132,12 +132,12 @@ func (u *unknowns) holds(node *yaml.Node) bool {
 
 // section reads the section of the config at a place. When a value in it
 // is unknown, what read found wrong may not be, so it is dropped and the
-// section is left to the proxy.
+// section is left to the proxy. Only its certain problems stay.
 func (l *loader) section(read func(), steps ...any) {
-	problems, warnings := len(l.problems), len(l.warnings)
+	problems, certain, warnings := len(l.problems), len(l.certain), len(l.warnings)
 	read()
 	if at := place(steps); l.unknowns.in(at) {
-		l.problems = l.problems[:problems]
+		l.problems = append(l.problems[:problems], l.certain[certain:]...)
 		l.warnings = append(l.warnings[:warnings], at.String()+": a setting is read on the proxy's machine, so the proxy checks this section")
 	}
 }

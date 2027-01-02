@@ -6,9 +6,7 @@ import type {
   ApiKey,
   BrokenRule,
   Capability,
-  Certificate,
   ChangedProxyConfig,
-  NewCertificate,
   ProxyConfigRollout,
   CreatedApiKey,
   CreatedProxyToken,
@@ -37,6 +35,8 @@ import type {
   ProxyPage,
   ProxyView,
   ProxyConfig,
+  SecretStore,
+  NewSecretStore,
   ProxyToken,
   Query,
   QueryAnswer,
@@ -344,26 +344,26 @@ export const deleteProxyConfig = (organization: string, id: string): Promise<voi
 export const getProxyConfigRollout = (organization: string, id: string): Promise<ProxyConfigRollout> =>
   inside(organization).get(`${proxyConfigPath(id)}/rollout`, read.proxyConfigRollout);
 
-// Certificates are shared by proxy configs, by their ids.
-const certificatePath = (id: string): string => `/api/v1/certificates/${encodeURIComponent(id)}`;
+// Secret stores are shared by proxy configs, by their ids.
+const secretStorePath = (id: string): string => `/api/v1/secret-stores/${encodeURIComponent(id)}`;
 
-export const listCertificates = (organization: string): Promise<Certificate[]> =>
-  inside(organization).get('/api/v1/certificates', read.certificates);
+export const listSecretStores = (organization: string): Promise<SecretStore[]> =>
+  inside(organization).get('/api/v1/secret-stores', read.secretStores);
 
-export const getCertificate = (organization: string, id: string): Promise<Certificate> =>
-  inside(organization).get(certificatePath(id), read.certificate);
+export const getSecretStore = (organization: string, id: string): Promise<SecretStore> =>
+  inside(organization).get(secretStorePath(id), read.secretStore);
 
-export const createCertificate = (organization: string, certificate: NewCertificate): Promise<Certificate> =>
-  inside(organization).ask('/api/v1/certificates', certificate, read.certificate);
+export const createSecretStore = (organization: string, store: NewSecretStore): Promise<SecretStore> =>
+  inside(organization).ask('/api/v1/secret-stores', store, read.secretStore);
 
-export const changeCertificate = (
+export const changeSecretStore = (
   organization: string,
   id: string,
-  certificate: NewCertificate & { version: number },
-): Promise<Certificate> => inside(organization).ask(certificatePath(id), certificate, read.certificate, 'PUT');
+  store: NewSecretStore & { version: number },
+): Promise<SecretStore> => inside(organization).ask(secretStorePath(id), store, read.secretStore, 'PUT');
 
-export const deleteCertificate = (organization: string, id: string): Promise<void> =>
-  inside(organization).act('DELETE', certificatePath(id));
+export const deleteSecretStore = (organization: string, id: string): Promise<void> =>
+  inside(organization).act('DELETE', secretStorePath(id));
 
 export const listApiKeys = (organization: string): Promise<ApiKey[]> =>
   inside(organization).get('/api/v1/api-keys', read.apiKeys);

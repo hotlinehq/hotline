@@ -753,7 +753,9 @@ export interface paths {
          *     The control plane adds the apis that the integrations of the proxy use, so a proxy config
          *     names none. Its settings have the names they have in a proxy's own config file, and are checked as a
          *     proxy checks them: the `errors` of a `422` say what is wrong. They hold no secrets. The value
-         *     of a header is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs.
+         *     of a header, and the `cert` and `key` of a certificate, is `{ env: NAME }` or `{ file: PATH }`,
+         *     which each proxy reads where it runs, or `{ secretStore: ID, path: PATH, field: NAME }`, which
+         *     it reads from one of the config's secret stores.
          *
          *     One OTLP exporter sends logs, traces and metrics to the push address of the organization's
          *     observability source, written out as its `endpoint`, with `signals` not set or naming all
@@ -843,7 +845,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/certificates": {
+    "/api/v1/secret-stores": {
         parameters: {
             query?: never;
             header?: never;
@@ -851,48 +853,53 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the certificates
+         * List the secret stores
          * @description In the order of their names.
          */
-        get: operations["listCertificates"];
+        get: operations["listSecretStores"];
         put?: never;
         /**
-         * Add a certificate
-         * @description A certificate and its key, as files on each proxy's machine: an entry of `certs` in a proxy's config
-         *     file, under the certificate's id, which listeners and `ledger.signing.cert` name. Proxy configs use it by its id, and each version of a config keeps a copy of it as it was
-         *     then. Its name is only for people, and no other certificate of the organization has it, or the reply
-         *     is a `409`. So it is when the organization has 100 certificates already.
+         * Add a secret store
+         * @description A service that proxies log in to themselves for secret values and certificates: for now an
+         *     OpenBao. It says where the service is and how a proxy logs in, and holds no secret: what a
+         *     login needs is `{ env: NAME }` or `{ file: PATH }`, which each proxy reads where it runs. The
+         *     control plane never calls the service.
+         *
+         *     Proxy configs use it by its id, and each version of a config keeps a copy of it as it was then.
+         *     It is in `secretStores` of a proxy's config file under its id, which `certs` and references name.
+         *     Its name is only for people, and no other secret store of the organization has it, or the
+         *     reply is a `409`. So it is when the organization has 100 secret stores already.
          */
-        post: operations["createCertificate"];
+        post: operations["createSecretStore"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/certificates/{certificateId}": {
+    "/api/v1/secret-stores/{secretStoreId}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** See a certificate */
-        get: operations["getCertificate"];
+        /** See a secret store */
+        get: operations["getSecretStore"];
         /**
-         * Change a certificate
+         * Change a secret store
          * @description Send all of it, with the `version` that you changed. Each proxy config that uses it gets a
          *     new version with the new copy at once, so its proxies get it under its id. When one of those
          *     configs could not take it, the `errors` of a `422` name the config, and nothing changes. When
          *     somebody changed it since, the reply is a `409`.
          */
-        put: operations["changeCertificate"];
+        put: operations["changeSecretStore"];
         post?: never;
         /**
-         * Delete a certificate
+         * Delete a secret store
          * @description Only one that the newest version of no proxy config uses, or the reply is a `409`.
          */
-        delete: operations["deleteCertificate"];
+        delete: operations["deleteSecretStore"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1558,7 +1565,7 @@ export interface components {
          * @description One thing that a program with an API key may do.
          * @enum {string}
          */
-        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "certificates:read" | "certificates:write" | "certificates:delete" | "metrics:read";
+        Capability: "integrations:read" | "integrations:write" | "integrations:delete" | "apis:read" | "apis:write" | "apis:delete" | "specs:read" | "specs:write" | "proxies:read" | "proxy-configs:read" | "proxy-configs:write" | "proxy-configs:delete" | "secret-stores:read" | "secret-stores:write" | "secret-stores:delete" | "metrics:read";
         NewApiKey: {
             name: string;
             capabilities: components["schemas"]["Capability"][];
@@ -1599,7 +1606,7 @@ export interface components {
         ProxyListeners: {
             [key: string]: unknown;
         };
-        /** @description The certificates of listeners, as `certs` in a proxy's config file. They are paths of files, not certificates. */
+        /** @description The certificates of proxies, as `certs` in a proxy's config file. Each says where a proxy reads its `cert` and `key`, or which secret store issues it with `issued`, and what takes over while that store is down with `fallback`. None holds a certificate or a key itself. */
         ProxyCerts: {
             [key: string]: unknown;
         };
@@ -1650,37 +1657,36 @@ export interface components {
             version: string;
             proxies: number;
         };
-        Certificate: {
+        SecretStore: {
             /** Format: uuid */
             id: string;
             /** @description Only for people. */
             name: string;
-            settings: components["schemas"]["CertificateSettings"];
+            settings: components["schemas"]["SecretStoreSettings"];
             /** @description Counts from 1. */
             version: number;
             /** Format: date-time */
             changedAt: string;
         };
-        /** @description The paths of the certificate's file and its key's file on each proxy's machine. */
-        CertificateSettings: {
-            cert: string;
-            key: string;
+        /** @description An entry of `secretStores` in a proxy's config file, checked as a proxy checks it. For an OpenBao it is `openbao`, with its `address`, an optional `namespace` and `caCert` (the path of a file on each proxy's machine), and one way to log in under `login`: `token`, `kubernetes`, `appRole`, `jwt` or `certificate`. */
+        SecretStoreSettings: {
+            [key: string]: unknown;
         };
-        NewCertificate: {
+        NewSecretStore: {
             /** @description For people to read, on one line. Spaces around it are dropped. */
             name: string;
-            settings: components["schemas"]["CertificateSettings"];
+            settings: components["schemas"]["SecretStoreSettings"];
         };
-        ChangedCertificate: {
+        ChangedSecretStore: {
             /** @description For people to read, on one line. Spaces around it are dropped. */
             name: string;
-            settings: components["schemas"]["CertificateSettings"];
+            settings: components["schemas"]["SecretStoreSettings"];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };
-        CertificateList: {
+        SecretStoreList: {
             /** @description In the order of their names. */
-            certificates: components["schemas"]["Certificate"][];
+            secretStores: components["schemas"]["SecretStore"][];
         };
         NewProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
@@ -1695,8 +1701,8 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
-            certificateIds?: string[];
+            /** @description The secret stores it uses, in `secretStores` under their ids, which `certs` and references name. */
+            secretStoreIds?: string[];
         };
         ChangedProxyConfig: {
             /** @description For users to read, on one line. Spaces around it are dropped. */
@@ -1711,8 +1717,8 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description The certificates it has, in `certs` under their ids, which listeners and `ledger.signing.cert` name. */
-            certificateIds?: string[];
+            /** @description The secret stores it uses, in `secretStores` under their ids, which `certs` and references name. */
+            secretStoreIds?: string[];
             /** @description The version that was changed. It has to be the newest. */
             version: number;
         };
@@ -1733,8 +1739,8 @@ export interface components {
             records?: components["schemas"]["ProxyRecords"];
             ledger?: components["schemas"]["ProxyLedger"];
             specChecks?: components["schemas"]["ProxySpecChecks"];
-            /** @description Copies of the certificates it has, as they were when this version was saved. */
-            certificates?: components["schemas"]["Certificate"][];
+            /** @description Copies of the secret stores it uses, as they were when this version was saved. */
+            secretStores?: components["schemas"]["SecretStore"][];
             /** @description Counts from 1. */
             version: number;
             /** Format: date-time */
@@ -3597,8 +3603,12 @@ export interface operations {
                      *           },
                      *           "certs": {
                      *             "customer": {
-                     *               "cert": "/etc/hotline/ca.pem",
-                     *               "key": "/etc/hotline/ca-key.pem"
+                     *               "cert": {
+                     *                 "file": "/etc/hotline/ca.pem"
+                     *               },
+                     *               "key": {
+                     *                 "file": "/etc/hotline/ca-key.pem"
+                     *               }
                      *             }
                      *           },
                      *           "exporters": [
@@ -3642,13 +3652,19 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "certificates": [
+                     *           "secretStores": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *               "name": "Shop authority",
+                     *               "name": "Main",
                      *               "settings": {
-                     *                 "cert": "/etc/hotline/ca.pem",
-                     *                 "key": "/etc/hotline/ca-key.pem"
+                     *                 "openbao": {
+                     *                   "address": "https://bao.acme.example:8200",
+                     *                   "login": {
+                     *                     "kubernetes": {
+                     *                       "role": "hotline-proxy"
+                     *                     }
+                     *                   }
+                     *                 }
                      *               },
                      *               "version": 1,
                      *               "changedAt": "2027-01-01T12:00:00Z"
@@ -3691,8 +3707,12 @@ export interface operations {
                  *       },
                  *       "certs": {
                  *         "customer": {
-                 *           "cert": "/etc/hotline/ca.pem",
-                 *           "key": "/etc/hotline/ca-key.pem"
+                 *           "cert": {
+                 *             "file": "/etc/hotline/ca.pem"
+                 *           },
+                 *           "key": {
+                 *             "file": "/etc/hotline/ca-key.pem"
+                 *           }
                  *         }
                  *       },
                  *       "exporters": [
@@ -3748,8 +3768,12 @@ export interface operations {
                      *       },
                      *       "certs": {
                      *         "customer": {
-                     *           "cert": "/etc/hotline/ca.pem",
-                     *           "key": "/etc/hotline/ca-key.pem"
+                     *           "cert": {
+                     *             "file": "/etc/hotline/ca.pem"
+                     *           },
+                     *           "key": {
+                     *             "file": "/etc/hotline/ca-key.pem"
+                     *           }
                      *         }
                      *       },
                      *       "exporters": [
@@ -3793,13 +3817,19 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "certificates": [
+                     *       "secretStores": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
+                     *           "name": "Main",
                      *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
+                     *             "openbao": {
+                     *               "address": "https://bao.acme.example:8200",
+                     *               "login": {
+                     *                 "kubernetes": {
+                     *                   "role": "hotline-proxy"
+                     *                 }
+                     *               }
+                     *             }
                      *           },
                      *           "version": 1,
                      *           "changedAt": "2027-01-01T12:00:00Z"
@@ -3849,8 +3879,12 @@ export interface operations {
                      *       },
                      *       "certs": {
                      *         "customer": {
-                     *           "cert": "/etc/hotline/ca.pem",
-                     *           "key": "/etc/hotline/ca-key.pem"
+                     *           "cert": {
+                     *             "file": "/etc/hotline/ca.pem"
+                     *           },
+                     *           "key": {
+                     *             "file": "/etc/hotline/ca-key.pem"
+                     *           }
                      *         }
                      *       },
                      *       "exporters": [
@@ -3894,13 +3928,19 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "certificates": [
+                     *       "secretStores": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
+                     *           "name": "Main",
                      *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
+                     *             "openbao": {
+                     *               "address": "https://bao.acme.example:8200",
+                     *               "login": {
+                     *                 "kubernetes": {
+                     *                   "role": "hotline-proxy"
+                     *                 }
+                     *               }
+                     *             }
                      *           },
                      *           "version": 1,
                      *           "changedAt": "2027-01-01T12:00:00Z"
@@ -3943,8 +3983,12 @@ export interface operations {
                  *       },
                  *       "certs": {
                  *         "customer": {
-                 *           "cert": "/etc/hotline/ca.pem",
-                 *           "key": "/etc/hotline/ca-key.pem"
+                 *           "cert": {
+                 *             "file": "/etc/hotline/ca.pem"
+                 *           },
+                 *           "key": {
+                 *             "file": "/etc/hotline/ca-key.pem"
+                 *           }
                  *         }
                  *       },
                  *       "exporters": [
@@ -3988,7 +4032,7 @@ export interface operations {
                  *       "specChecks": {
                  *         "queueMemory": "64MiB"
                  *       },
-                 *       "certificateIds": [
+                 *       "secretStoreIds": [
                  *         "0197f3a0-0000-7000-8000-00000000000e"
                  *       ],
                  *       "version": 1
@@ -4021,8 +4065,12 @@ export interface operations {
                      *       },
                      *       "certs": {
                      *         "customer": {
-                     *           "cert": "/etc/hotline/ca.pem",
-                     *           "key": "/etc/hotline/ca-key.pem"
+                     *           "cert": {
+                     *             "file": "/etc/hotline/ca.pem"
+                     *           },
+                     *           "key": {
+                     *             "file": "/etc/hotline/ca-key.pem"
+                     *           }
                      *         }
                      *       },
                      *       "exporters": [
@@ -4066,13 +4114,19 @@ export interface operations {
                      *       "specChecks": {
                      *         "queueMemory": "64MiB"
                      *       },
-                     *       "certificates": [
+                     *       "secretStores": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
+                     *           "name": "Main",
                      *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
+                     *             "openbao": {
+                     *               "address": "https://bao.acme.example:8200",
+                     *               "login": {
+                     *                 "kubernetes": {
+                     *                   "role": "hotline-proxy"
+                     *                 }
+                     *               }
+                     *             }
                      *           },
                      *           "version": 1,
                      *           "changedAt": "2027-01-01T12:00:00Z"
@@ -4145,8 +4199,12 @@ export interface operations {
                      *           },
                      *           "certs": {
                      *             "customer": {
-                     *               "cert": "/etc/hotline/ca.pem",
-                     *               "key": "/etc/hotline/ca-key.pem"
+                     *               "cert": {
+                     *                 "file": "/etc/hotline/ca.pem"
+                     *               },
+                     *               "key": {
+                     *                 "file": "/etc/hotline/ca-key.pem"
+                     *               }
                      *             }
                      *           },
                      *           "exporters": [
@@ -4190,13 +4248,19 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "certificates": [
+                     *           "secretStores": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *               "name": "Shop authority",
+                     *               "name": "Main",
                      *               "settings": {
-                     *                 "cert": "/etc/hotline/ca.pem",
-                     *                 "key": "/etc/hotline/ca-key.pem"
+                     *                 "openbao": {
+                     *                   "address": "https://bao.acme.example:8200",
+                     *                   "login": {
+                     *                     "kubernetes": {
+                     *                       "role": "hotline-proxy"
+                     *                     }
+                     *                   }
+                     *                 }
                      *               },
                      *               "version": 1,
                      *               "changedAt": "2027-01-01T12:00:00Z"
@@ -4221,8 +4285,12 @@ export interface operations {
                      *           },
                      *           "certs": {
                      *             "customer": {
-                     *               "cert": "/etc/hotline/ca.pem",
-                     *               "key": "/etc/hotline/ca-key.pem"
+                     *               "cert": {
+                     *                 "file": "/etc/hotline/ca.pem"
+                     *               },
+                     *               "key": {
+                     *                 "file": "/etc/hotline/ca-key.pem"
+                     *               }
                      *             }
                      *           },
                      *           "exporters": [
@@ -4266,13 +4334,19 @@ export interface operations {
                      *           "specChecks": {
                      *             "queueMemory": "64MiB"
                      *           },
-                     *           "certificates": [
+                     *           "secretStores": [
                      *             {
                      *               "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *               "name": "Shop authority",
+                     *               "name": "Main",
                      *               "settings": {
-                     *                 "cert": "/etc/hotline/ca.pem",
-                     *                 "key": "/etc/hotline/ca-key.pem"
+                     *                 "openbao": {
+                     *                   "address": "https://bao.acme.example:8200",
+                     *                   "login": {
+                     *                     "kubernetes": {
+                     *                       "role": "hotline-proxy"
+                     *                     }
+                     *                   }
+                     *                 }
                      *               },
                      *               "version": 1,
                      *               "changedAt": "2027-01-01T12:00:00Z"
@@ -4342,7 +4416,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listCertificates: {
+    listSecretStores: {
         parameters: {
             query?: never;
             header?: never;
@@ -4351,7 +4425,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The certificates. */
+            /** @description The secret stores. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4359,13 +4433,19 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "certificates": [
+                     *       "secretStores": [
                      *         {
                      *           "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *           "name": "Shop authority",
+                     *           "name": "Main",
                      *           "settings": {
-                     *             "cert": "/etc/hotline/ca.pem",
-                     *             "key": "/etc/hotline/ca-key.pem"
+                     *             "openbao": {
+                     *               "address": "https://bao.acme.example:8200",
+                     *               "login": {
+                     *                 "kubernetes": {
+                     *                   "role": "hotline-proxy"
+                     *                 }
+                     *               }
+                     *             }
                      *           },
                      *           "version": 1,
                      *           "changedAt": "2027-01-01T12:00:00Z"
@@ -4373,13 +4453,13 @@ export interface operations {
                      *       ]
                      *     }
                      */
-                    "application/json": components["schemas"]["CertificateList"];
+                    "application/json": components["schemas"]["SecretStoreList"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    createCertificate: {
+    createSecretStore: {
         parameters: {
             query?: never;
             header?: never;
@@ -4390,18 +4470,24 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "name": "Shop authority",
+                 *       "name": "Main",
                  *       "settings": {
-                 *         "cert": "/etc/hotline/ca.pem",
-                 *         "key": "/etc/hotline/ca-key.pem"
+                 *         "openbao": {
+                 *           "address": "https://bao.acme.example:8200",
+                 *           "login": {
+                 *             "kubernetes": {
+                 *               "role": "hotline-proxy"
+                 *             }
+                 *           }
+                 *         }
                  *       }
                  *     }
                  */
-                "application/json": components["schemas"]["NewCertificate"];
+                "application/json": components["schemas"]["NewSecretStore"];
             };
         };
         responses: {
-            /** @description The certificate. */
+            /** @description The secret store. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -4410,33 +4496,39 @@ export interface operations {
                     /**
                      * @example {
                      *       "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *       "name": "Shop authority",
+                     *       "name": "Main",
                      *       "settings": {
-                     *         "cert": "/etc/hotline/ca.pem",
-                     *         "key": "/etc/hotline/ca-key.pem"
+                     *         "openbao": {
+                     *           "address": "https://bao.acme.example:8200",
+                     *           "login": {
+                     *             "kubernetes": {
+                     *               "role": "hotline-proxy"
+                     *             }
+                     *           }
+                     *         }
                      *       },
                      *       "version": 1,
                      *       "changedAt": "2027-01-01T12:00:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["Certificate"];
+                    "application/json": components["schemas"]["SecretStore"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    getCertificate: {
+    getSecretStore: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                certificateId: string;
+                secretStoreId: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The certificate. */
+            /** @description The secret store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4445,27 +4537,33 @@ export interface operations {
                     /**
                      * @example {
                      *       "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *       "name": "Shop authority",
+                     *       "name": "Main",
                      *       "settings": {
-                     *         "cert": "/etc/hotline/ca.pem",
-                     *         "key": "/etc/hotline/ca-key.pem"
+                     *         "openbao": {
+                     *           "address": "https://bao.acme.example:8200",
+                     *           "login": {
+                     *             "kubernetes": {
+                     *               "role": "hotline-proxy"
+                     *             }
+                     *           }
+                     *         }
                      *       },
                      *       "version": 1,
                      *       "changedAt": "2027-01-01T12:00:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["Certificate"];
+                    "application/json": components["schemas"]["SecretStore"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    changeCertificate: {
+    changeSecretStore: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                certificateId: string;
+                secretStoreId: string;
             };
             cookie?: never;
         };
@@ -4473,15 +4571,21 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "name": "Shop authority",
+                 *       "name": "Main",
                  *       "settings": {
-                 *         "cert": "/etc/hotline/ca-2027.pem",
-                 *         "key": "/etc/hotline/ca-2027-key.pem"
+                 *         "openbao": {
+                 *           "address": "https://bao-eu.acme.example:8200",
+                 *           "login": {
+                 *             "kubernetes": {
+                 *               "role": "hotline-proxy"
+                 *             }
+                 *           }
+                 *         }
                  *       },
                  *       "version": 1
                  *     }
                  */
-                "application/json": components["schemas"]["ChangedCertificate"];
+                "application/json": components["schemas"]["ChangedSecretStore"];
             };
         };
         responses: {
@@ -4494,27 +4598,33 @@ export interface operations {
                     /**
                      * @example {
                      *       "id": "0197f3a0-0000-7000-8000-00000000000e",
-                     *       "name": "Shop authority",
+                     *       "name": "Main",
                      *       "settings": {
-                     *         "cert": "/etc/hotline/ca-2027.pem",
-                     *         "key": "/etc/hotline/ca-2027-key.pem"
+                     *         "openbao": {
+                     *           "address": "https://bao-eu.acme.example:8200",
+                     *           "login": {
+                     *             "kubernetes": {
+                     *               "role": "hotline-proxy"
+                     *             }
+                     *           }
+                     *         }
                      *       },
                      *       "version": 2,
                      *       "changedAt": "2027-01-01T13:00:00Z"
                      *     }
                      */
-                    "application/json": components["schemas"]["Certificate"];
+                    "application/json": components["schemas"]["SecretStore"];
                 };
             };
             default: components["responses"]["Problem"];
         };
     };
-    deleteCertificate: {
+    deleteSecretStore: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                certificateId: string;
+                secretStoreId: string;
             };
             cookie?: never;
         };

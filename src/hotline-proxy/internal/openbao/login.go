@@ -46,7 +46,7 @@ func (l *login) token() (string, error) {
 		return l.current, nil
 	}
 	if l.current != "" && l.renewable {
-		if err := l.prolong(now); err == nil && (l.ready() || now.Before(l.renew)) {
+		if err := l.prolong(now); err == nil && (l.givenToken() || now.Before(l.renew)) {
 			return l.current, nil
 		}
 	}
@@ -65,7 +65,7 @@ func (l *login) token() (string, error) {
 func (l *login) forget(token string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.ready() || l.current == token && l.client.setup.Now().Sub(l.made) < lookEvery {
+	if l.givenToken() || l.current == token && l.client.setup.Now().Sub(l.made) < lookEvery {
 		return false
 	}
 	if l.current == token {
@@ -74,8 +74,8 @@ func (l *login) forget(token string) bool {
 	return true
 }
 
-// ready says whether the config gives the token itself.
-func (l *login) ready() bool { return l.way.Way == proxyconfig.LoginToken }
+// givenToken says whether the config gives the token itself.
+func (l *login) givenToken() bool { return l.way.Way == proxyconfig.LoginToken }
 
 // granted is a token and its life, as a store tells of it.
 type granted struct {
@@ -114,7 +114,7 @@ func (l *login) prolong(now time.Time) error {
 
 // start logs in the way the config says.
 func (l *login) start(now time.Time) error {
-	if l.ready() {
+	if l.givenToken() {
 		return l.look(now)
 	}
 	body := map[string]string{}
@@ -160,6 +160,9 @@ func (l *login) look(now time.Time) error {
 	err := l.client.send(http.MethodGet, "auth/token/lookup-self", l.way.Secret, nil, &answer)
 	if err != nil && (!errors.Is(err, errForbidden) || l.current != "") {
 		return l.refused(err)
+	}
+	if err != nil {
+		l.client.logger.Warn("the secret store does not say how long the token lasts: the token is wrong, or may not ask auth/token/lookup-self")
 	}
 	l.use(granted{Token: l.way.Secret, Seconds: answer.Data.Seconds, Renewable: answer.Data.Renewable}, now)
 	return nil

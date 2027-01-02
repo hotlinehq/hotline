@@ -127,4 +127,6 @@ func (s *referencesSUT) load() (*proxyconfig.Config[string], error) {
 }
 
 // noSecretStore is a proxy whose config names no secret store.
-func noSecretStore(*proxyconfig.SecretStore, string) (map[string]string, error) { return nil, nil }
+func noSecretStore(*proxyconfig.SecretStore, string) (map[string]string, error) {
+	return map[string]string{}, nil
+}

@@ -12,7 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"maps"
@@ -60,6 +60,11 @@ type Role struct {
 	Life time.Duration
 	// Policies go in every certificate.
 	Policies []x509.OID
+	// Key, when set, is the key of every certificate, whoever asks.
+	Key crypto.PublicKey
+	// Answer, when set, is given in place of every certificate, with no
+	// authority.
+	Answer *string
 	// Change, when set, changes each certificate before it is signed.
 	Change func(*x509.Certificate)
 }
@@ -169,7 +174,7 @@ func (b *OpenBao) serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v1/")
 	b.asked[path]++
 	var body map[string]string
-	_ = json.NewDecoder(r.Body).Decode(&body) // a GET has none
+	_ = json.UnmarshalRead(r.Body, &body) // a GET has none
 	if b.status != 0 {
 		refuse(w, b.status, "Vault is sealed")
 		return
@@ -276,7 +281,15 @@ func (b *OpenBao) issue(w http.ResponseWriter, path string, body map[string]stri
 	if role.Change != nil {
 		role.Change(template)
 	}
-	leaf := b.sign(template, request.PublicKey)
+	if role.Answer != nil {
+		answer(w, map[string]any{"data": map[string]any{"certificate": *role.Answer}})
+		return
+	}
+	key := request.PublicKey
+	if role.Key != nil {
+		key = role.Key
+	}
+	leaf := b.sign(template, key)
 	answer(w, map[string]any{"data": map[string]any{"certificate": inPEM(leaf), "issuing_ca": inPEM(b.authority), "ca_chain": []string{inPEM(b.authority)}}})
 }
 
@@ -299,11 +312,11 @@ func inPEM(c *x509.Certificate) string {
 
 func answer(w http.ResponseWriter, body map[string]any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(body) // the test sees it when the proxy got nothing
+	_ = json.MarshalWrite(w, body) // the test sees it when the proxy got nothing
 }
 
 func refuse(w http.ResponseWriter, status int, reasons ...string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"errors": slices.Concat([]string{}, reasons)}) // as above
+	_ = json.MarshalWrite(w, map[string]any{"errors": slices.Concat([]string{}, reasons)}) // as above
 }

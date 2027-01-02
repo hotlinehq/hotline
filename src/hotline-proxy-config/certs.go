@@ -13,7 +13,7 @@ import (
 
 // Cert is one entry of the certs section. It is either a certificate with
 // its key, or certificates a secret store issues, one for each site or key
-// that needs one (Peter, 2027-01-02, secret stores decisions 1 and 2).
+// that needs one (Peter, 2027-01-02, secret stores decision 3).
 type Cert struct {
 	// Name is the entry's name in certs.
 	Name string `reload:"live"`
@@ -22,16 +22,16 @@ type Cert struct {
 	Certificate *tls.Certificate `reload:"live"`
 	// Issued says which store issues, when one does: its authority's key
 	// never leaves the store.
-	Issued *Issued `reload:"live"`
+	Issued *IssuingRole `reload:"live"`
 	// Fallback is the entry that takes over while the store cannot be
 	// reached; nil without one. Only an Issued entry has one.
 	Fallback *Cert `reload:"live"`
 }
 
-// Issued names what issues certificates: a secret store, and in it the PKI
+// IssuingRole names what issues certificates: a secret store, and in it the PKI
 // engine (OpenBao's built-in certificate authority) mounted at PKIMount and
 // its role PKIRole, which limits what it issues and for how long.
-type Issued struct {
+type IssuingRole struct {
 	Store    *SecretStore `reload:"live"`
 	PKIMount string       `reload:"live"`
 	PKIRole  string       `reload:"live"`
@@ -87,11 +87,17 @@ func (l *loader) certs(written map[string]*certFile, stores map[string]*SecretSt
 			pair := f.Cert.Kind != 0 || f.Key.Kind != 0
 			switch {
 			case f.Issued != nil && pair:
-				l.problem("%s is either read, with cert and key, or issued by a secret store, not both", label)
+				l.certainProblem("%s is either read, with cert and key, or issued by a secret store, not both", label)
 			case f.Issued != nil:
 				c.entries[name] = &Cert{Name: name, Issued: l.issued(label, f.Issued, stores)}
 			default:
-				c.entries[name] = &Cert{Name: name, Certificate: l.pair(label, f.Cert, f.Key)}
+				e := &Cert{Name: name, Certificate: l.pair(label, f.Cert, f.Key)}
+				c.entries[name] = e
+				// Nothing needs to use it: the key would be here already.
+				if c.keyStored[name] && e.Certificate != nil && isAuthority(e.Certificate.Leaf) {
+					l.problem("%s is a certificate authority, so its key may not be read from a secret store; have the store issue the certificates with issued, or read the key from a file or an environment variable", label)
+					c.entries[name], c.keyStored[name] = nil, false
+				}
 				if f.Fallback != "" {
 					l.problem("%s: fallback is only for an entry with issued", label)
 				}
@@ -107,7 +113,7 @@ func (l *loader) certs(written map[string]*certFile, stores map[string]*SecretSt
 }
 
 // issued reads which store issues, nil when it is refused.
-func (l *loader) issued(label string, f *issuedFile, stores map[string]*SecretStore) *Issued {
+func (l *loader) issued(label string, f *issuedFile, stores map[string]*SecretStore) *IssuingRole {
 	if f.SecretStore == "" || f.PKIMount == "" || f.PKIRole == "" {
 		l.problem("%s: issued needs secretStore, pkiMount and pkiRole", label)
 	}
@@ -117,7 +123,7 @@ func (l *loader) issued(label string, f *issuedFile, stores map[string]*SecretSt
 	}
 	l.pathInStore(label+": pkiMount", f.PKIMount)
 	l.pathInStore(label+": pkiRole", f.PKIRole)
-	return &Issued{Store: store, PKIMount: f.PKIMount, PKIRole: f.PKIRole}
+	return &IssuingRole{Store: store, PKIMount: f.PKIMount, PKIRole: f.PKIRole}
 }
 
 // fallback links an issued entry to the entry that takes over while its
@@ -150,7 +156,7 @@ func (l *loader) fallback(e *Cert, name string, c certs) {
 // canSign checks that the entry named name may sign certificates: it is
 // issued by a store, or a certificate authority whose key is not read from
 // one. The key of an authority never leaves a store (Peter, 2027-01-01,
-// secret stores decision 13).
+// secret stores decision 3).
 func (l *loader) canSign(label, name string, c certs) {
 	if c.keyStored[name] {
 		l.problem("%s: cert %s signs certificates, so its key may not be read from a secret store; have the store issue the certificates with issued, or read the key from a file or an environment variable", label, name)
@@ -237,7 +243,7 @@ func (c *Cert) chain() [][]byte {
 	return c.Certificate.Certificate
 }
 
-func (i *Issued) same(other *Issued) bool {
+func (i *IssuingRole) same(other *IssuingRole) bool {
 	if i == nil || other == nil {
 		return i == other
 	}

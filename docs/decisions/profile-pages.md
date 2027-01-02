@@ -1,6 +1,6 @@
 # Profile pages decisions (Peter, 2026-11-07)
 
-*Since [listeners.md](listeners.md) (2026-11-13), every `listen.*` section is a named listener under `listeners`, `listen.admin` is the top-level `admin` section, and `issuers` is `certs`; the old keys are only warned about. The names below are as they were when decided.*
+*Since [listeners.md](listeners.md) (2026-11-13), every `listen.*` section is a named listener under `listeners`, `listen.admin` is the top-level `admin` section, and `issuers` is `certs`; the old keys are only warned about, and since 2027-01-02 as any name that is not a setting, with no word on the new one. The names below are as they were when decided.*
 
 Full wording in [features/profile-pages.feature](../../src/hotline-proxy/internal/proxy/features/profile-pages.feature).
 
@@ -18,7 +18,7 @@ This replaces points 1 to 5 above.
 1. `--profile-address 127.0.0.1:6060` on `hotline-proxy run` serves the profile pages at that address, for the program's whole life. No config can turn them on, from a file or from a control plane, as one config of a control plane goes to many proxies.
 2. They are never on the admin port, whose address a config sets: the person who starts the proxy picks who can reach them, such as this machine only. The proxy logs a warning at start, as they have no password. An address it cannot listen on stops it at start.
 3. One wait on a lock in 100 is sampled while they are served, for the mutex page.
-4. `telemetry.pprof`, which turned them on until then, is only a warning that names the new option, so a config of then still loads. An empty value says nothing, so it is ignored without a warning.
+4. `telemetry.pprof`, which turned them on until then, is only a warning that names the new option, so a config of then still loads. An empty value says nothing, so it is ignored without a warning. *Since 2027-01-02 the warning is the one of any name that is not a setting, as old names are not kept.*
 5. The load test starts the proxy with the option. A build from before it lacks the option, so the runner asks the build's help first and writes `telemetry.pprof: true` for an older one, which serves the pages on its admin port as it did.
 
 ## Tripwires (2026-11-25)

@@ -1,10 +1,16 @@
 // The fields of a proxy config: one for each kind of value, each of which may also be
-// read by the proxy on its machine (Peter, 2026-12-31, config page Q2 and Q3).
-import { useEffect, useId, useRef, useState } from 'react';
+// read by the proxy on its machine (Peter, 2026-12-31, config page Q2 and Q3) or from a
+// secret store (Peter, 2027-01-01).
+import { Fragment, createContext, use, useEffect, useId, useRef, useState } from 'react';
 import type { JSX, KeyboardEvent, ReactNode } from 'react';
 import { Icon } from './parts.tsx';
-import { nextKey, referenceOf, referenceTo } from './settings.ts';
-import type { PairLine, Reference } from './settings.ts';
+import type { SecretStore } from './read.ts';
+import { movedTo, nextKey, referenceOf, referenceTo } from './settings.ts';
+import type { InStore, OnMachine, PairLine, Reference } from './settings.ts';
+
+// StoresHere are the secret stores that a field may read from. Every field of a form
+// may, so they come from around it.
+export const StoresHere = createContext<readonly SecretStore[]>([]);
 
 export interface Option {
   value: string;
@@ -27,7 +33,7 @@ export type Kind =
 interface SettingProps {
   label: string;
   hint?: string;
-  // expects says, for a value read on the proxy's machine, what the proxy finds there.
+  // expects says, for a value the proxy reads from elsewhere, what it finds there.
   expects: string;
   kind: Kind;
   value: unknown;
@@ -37,7 +43,7 @@ interface SettingProps {
 }
 
 // SettingField is one field. A small button at the end of its label says where its value
-// comes from: typed here, or read from a variable or a file on the proxy's machine.
+// comes from: typed here, or read from a variable, a file or a secret store.
 export function SettingField({
   label,
   hint = '',
@@ -48,16 +54,17 @@ export function SettingField({
   change,
 }: SettingProps): JSX.Element {
   const id = useId();
+  const stores = use(StoresHere);
   const reference = referenceOf(value);
   // typed is the value as it was typed when the field went to the proxy's machine,
   // and comes back when it is typed here again, while the form stays open.
   const [typed, setTyped] = useState<unknown>(undefined);
   const pick = (from: 'here' | Reference['from']): void => {
     if (from === 'here') change(typed);
-    else if (reference === undefined) {
-      setTyped(value);
-      change(referenceTo({ from, where: '' }));
-    } else change(referenceTo({ from, where: reference.where }));
+    else {
+      if (reference === undefined) setTyped(value);
+      change(referenceTo(movedTo(from, reference, stores[0]?.id ?? '')));
+    }
   };
   const isTick = kind.is === 'tick' && reference === undefined;
   const typedField = <Typed id={id} label={label} kind={kind} value={value} required={required} change={change} />;
@@ -81,8 +88,8 @@ export function SettingField({
           label={label}
           described={`${id}-more`}
           reference={reference}
-          change={(where) => {
-            change(referenceTo({ from: reference.from, where }));
+          change={(to) => {
+            change(referenceTo(to));
           }}
         />
       )}
@@ -97,6 +104,7 @@ const sources = [
   { from: 'here', says: 'Type the value here' },
   { from: 'env', says: "Read from a variable on the proxy's machine" },
   { from: 'file', says: "Read from a file on the proxy's machine" },
+  { from: 'secretStore', says: 'Read from a secret store' },
 ] as const;
 
 // Source is the button and the menu that pick where a value comes from (Q3).
@@ -110,6 +118,7 @@ function Source({
   pick: (from: 'here' | Reference['from']) => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
+  const stores = use(StoresHere);
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   // close gives the focus back to the button, so the keyboard goes on from there.
@@ -118,6 +127,8 @@ function Source({
     trigger.current?.focus();
   };
   const now = reference?.from ?? 'here';
+  // Without a secret store there is none to read from.
+  const offered = sources.filter(({ from }) => from !== 'secretStore' || stores.length > 0 || from === now);
   useEffect(() => {
     if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus();
   }, [open]);
@@ -166,7 +177,7 @@ function Source({
           aria-label={`Value source for ${label}`}
           onKeyDown={keys}
         >
-          {sources.map(({ from, says }) => (
+          {offered.map(({ from, says }) => (
             <button
               key={from}
               type="button"
@@ -552,23 +563,34 @@ export function Stage({
   );
 }
 
-// Card is one item of a list, titled by what it is, never by where it stands.
+// Card is one item of a list, titled by what it is, never by where it stands. about says
+// more next to its title, and id is for links to it.
 export function Card({
+  id,
   title,
+  about,
   remove,
   children,
 }: {
+  id?: string;
   title: string;
-  remove: () => void;
+  about?: ReactNode;
+  // remove is none for what every config has.
+  remove?: () => void;
   children: ReactNode;
 }): JSX.Element {
   return (
-    <fieldset className="item" aria-label={title}>
+    <fieldset className="item" id={id} tabIndex={-1} aria-label={title}>
       <div className="title">
-        <h3>{title}</h3>
-        <button type="button" className="flat" aria-label={`Remove: ${title}`} onClick={remove}>
-          Remove
-        </button>
+        <div>
+          <h3>{title}</h3>
+          {about}
+        </div>
+        {remove !== undefined && (
+          <button type="button" className="flat" aria-label={`Remove: ${title}`} onClick={remove}>
+            Remove
+          </button>
+        )}
       </div>
       {children}
     </fieldset>
@@ -593,6 +615,8 @@ export function Pairs({ label, name, value, add, secret = false, rows, change }:
   // The value each row had typed before it was read on the machine, to give back
   // when it is typed here again (decision 60).
   const [typed, setTyped] = useState<Readonly<Record<number, unknown>>>({});
+  const stores = use(StoresHere);
+  const first = stores[0]?.id ?? '';
   const changed = (key: number, part: Partial<PairLine>): void => {
     change(rows.map((row) => (row.key === key ? { ...row, ...part } : row)));
   };
@@ -601,73 +625,77 @@ export function Pairs({ label, name, value, add, secret = false, rows, change }:
       {rows.length > 0 && <span>{label}</span>}
       {rows.map((row) => {
         const reference = referenceOf(row.value);
+        const isStored = reference?.from === 'secretStore';
         return (
-          <div key={row.key} className={`pair${secret ? ' header' : ' valued'}`}>
-            <input
-              aria-label={name.label}
-              placeholder={name.example}
-              value={row.name}
-              required
-              spellCheck={false}
-              onChange={(event) => {
-                changed(row.key, { name: event.target.value });
-              }}
-            />
-            {secret && (
-              <select
-                aria-label={`Where the value of ${row.name} is`}
-                value={reference?.from ?? 'env'}
+          <Fragment key={row.key}>
+            <div className={`pair${secret ? ' header' : ' valued'}${isStored ? ' stored' : ''}`}>
+              <input
+                aria-label={name.label}
+                placeholder={name.example}
+                value={row.name}
+                required
+                spellCheck={false}
                 onChange={(event) => {
-                  const from = event.target.value === 'file' ? 'file' : 'env';
-                  changed(row.key, { value: referenceTo({ from, where: reference?.where ?? '' }) });
+                  changed(row.key, { name: event.target.value });
+                }}
+              />
+              {secret && (
+                <select
+                  aria-label={`Where the value of ${row.name} is`}
+                  value={reference?.from ?? 'env'}
+                  onChange={(event) => {
+                    const from = sources.find((each) => each.from === event.target.value)?.from ?? 'here';
+                    if (from !== 'here') changed(row.key, { value: referenceTo(movedTo(from, reference, first)) });
+                  }}
+                >
+                  <option value="env">Read from a variable</option>
+                  <option value="file">Read from a file</option>
+                  {(stores.length > 0 || isStored) && <option value="secretStore">Read from a secret store</option>}
+                </select>
+              )}
+              {reference === undefined ? (
+                <input
+                  aria-label={value.label}
+                  placeholder={value.example}
+                  value={textOf(row.value)}
+                  onChange={(event) => {
+                    changed(row.key, { value: event.target.value });
+                  }}
+                />
+              ) : (
+                <Where
+                  label={value.label}
+                  reference={reference}
+                  tagged={!secret}
+                  change={(to) => {
+                    changed(row.key, { value: referenceTo(to) });
+                  }}
+                />
+              )}
+              {!secret && (
+                <Source
+                  label={row.name === '' ? value.label : row.name}
+                  reference={reference}
+                  pick={(from) => {
+                    if (reference === undefined) setTyped({ ...typed, [row.key]: row.value });
+                    changed(row.key, {
+                      value: from === 'here' ? (typed[row.key] ?? '') : referenceTo(movedTo(from, reference, first)),
+                    });
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                aria-label={`Remove ${row.name === '' ? 'the row' : row.name}`}
+                onClick={() => {
+                  change(rows.filter(({ key }) => key !== row.key));
                 }}
               >
-                <option value="env">Read from a variable</option>
-                <option value="file">Read from a file</option>
-              </select>
-            )}
-            {reference === undefined ? (
-              <input
-                aria-label={value.label}
-                placeholder={value.example}
-                value={textOf(row.value)}
-                onChange={(event) => {
-                  changed(row.key, { value: event.target.value });
-                }}
-              />
-            ) : (
-              <Where
-                label={value.label}
-                reference={reference}
-                tagged={!secret}
-                change={(where) => {
-                  changed(row.key, { value: referenceTo({ from: reference.from, where }) });
-                }}
-              />
-            )}
-            {!secret && (
-              <Source
-                label={row.name === '' ? value.label : row.name}
-                reference={reference}
-                pick={(from) => {
-                  if (reference === undefined) setTyped({ ...typed, [row.key]: row.value });
-                  changed(row.key, {
-                    value:
-                      from === 'here' ? (typed[row.key] ?? '') : referenceTo({ from, where: reference?.where ?? '' }),
-                  });
-                }}
-              />
-            )}
-            <button
-              type="button"
-              aria-label={`Remove ${row.name === '' ? 'the row' : row.name}`}
-              onClick={() => {
-                change(rows.filter(({ key }) => key !== row.key));
-              }}
-            >
-              <Icon of="close" />
-            </button>
-          </div>
+                <Icon of="close" />
+              </button>
+            </div>
+            {secret && <small className="soft">{headerHint(row.name, isStored)}</small>}
+          </Fragment>
         );
       })}
       <div>
@@ -688,23 +716,43 @@ export function Pairs({ label, name, value, add, secret = false, rows, change }:
   );
 }
 
-// Where is the name of the variable or the path of the file that the proxy reads a
-// value from, tagged so that a glance tells it from a value typed here.
-function Where({
+// headerHint says what people get wrong about the value of a header.
+const headerHint = (name: string, isStored: boolean): string =>
+  [/^authorization$/i.test(name.trim()) ? 'The whole header value, such as Bearer abc123.' : '', isStored ? moved : '']
+    .filter((each) => each !== '')
+    .join(' ');
+
+// moved says when a place in a secret store has to change here, and when not.
+export const moved = 'Moved in the store? Change the path here. A new value at the same path needs no change.';
+
+interface WhereProps<T extends Reference> {
+  id?: string;
+  label: string;
+  described?: string;
+  reference: T;
+  tagged?: boolean;
+  change: (to: T) => void;
+}
+
+// Where is what a reference names, by the kind of place it reads from.
+function Where({ reference, change, ...field }: WhereProps<Reference>): JSX.Element {
+  return reference.from === 'secretStore' ? (
+    <WhereInStore {...field} reference={reference} change={change} />
+  ) : (
+    <WhereOnMachine {...field} reference={reference} change={change} />
+  );
+}
+
+// WhereOnMachine is the name of the variable or the path of the file that the proxy reads
+// a value from, tagged so that a glance tells it from a value typed here.
+export function WhereOnMachine({
   id,
   label,
   described,
   reference,
   tagged = true,
   change,
-}: {
-  id?: string;
-  label: string;
-  described?: string;
-  reference: Reference;
-  tagged?: boolean;
-  change: (where: string) => void;
-}): JSX.Element {
+}: WhereProps<OnMachine>): JSX.Element {
   const isVariable = reference.from === 'env';
   return (
     <div className="where">
@@ -718,9 +766,101 @@ function Where({
         required
         spellCheck={false}
         onChange={(event) => {
-          change(event.target.value);
+          change({ ...reference, where: event.target.value });
         }}
       />
+    </div>
+  );
+}
+
+// WhereInStore is a secret store, the path of a secret in it and one of its fields.
+function WhereInStore({ id, label, described, reference, change }: WhereProps<InStore>): JSX.Element {
+  const stores = use(StoresHere);
+  return (
+    <div className="in-store">
+      <Choice
+        label="Secret store"
+        said={`${label}: secret store`}
+        value={reference.store}
+        options={storeOptions(stores)}
+        change={(store) => {
+          change({ ...reference, store });
+        }}
+      />
+      <label>
+        Path of the secret
+        <input
+          id={id}
+          aria-describedby={described}
+          aria-label={`${label}: path of the secret`}
+          placeholder="secret/hotline/otlp"
+          value={reference.path}
+          required
+          spellCheck={false}
+          onChange={(event) => {
+            change({ ...reference, path: event.target.value });
+          }}
+        />
+      </label>
+      <label>
+        Field in it
+        <input
+          aria-label={`${label}: field in the secret`}
+          placeholder="token"
+          value={reference.field}
+          required
+          spellCheck={false}
+          onChange={(event) => {
+            change({ ...reference, field: event.target.value });
+          }}
+        />
+      </label>
+    </div>
+  );
+}
+
+export const storeOptions = (stores: readonly SecretStore[]): Option[] =>
+  stores.map(({ id, name }) => ({ value: id, label: name }));
+
+// Choice is one of a few options that is always written in the config itself.
+export function Choice({
+  label,
+  said,
+  hint,
+  value,
+  options,
+  change,
+}: {
+  label: string;
+  // said names it for those who cannot see what it belongs to.
+  said?: string;
+  hint?: string;
+  value: string;
+  options: readonly Option[];
+  change: (value: string) => void;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        aria-label={said}
+        aria-describedby={`${id}-more`}
+        value={value}
+        onChange={(event) => {
+          change(event.target.value);
+        }}
+      >
+        {withChosen(options, value).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <small id={`${id}-more`} className="soft">
+        {hint}
+      </small>
     </div>
   );
 }

@@ -257,6 +257,11 @@ legend {
   cursor: pointer;
 }
 
+.choice small {
+  display: block;
+  font-weight: 400;
+}
+
 .choice:has(:checked) {
   background: var(--pick);
   border-color: var(--pick-line);
@@ -586,8 +591,8 @@ svg.rate .seen {
   --columns: minmax(0, 1fr) minmax(0, 1.6fr) 130px 160px 100px 90px;
 }
 
-.shared {
-  --columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr) 110px 90px;
+.stores {
+  --columns: minmax(0, 0.8fr) minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.3fr);
 }
 
 .capabilities {
@@ -1160,6 +1165,38 @@ button.source.on {
   font-family: ui-monospace, Menlo, Consolas, monospace;
 }
 
+/* A secret store, a path in it and a field there. */
+.in-store {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 0.8fr);
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--pick-line);
+  border-radius: 4px;
+  background: var(--pick);
+}
+
+.in-store label,
+.in-store .field {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.pair.header.stored {
+  grid-template-columns: 1fr 1fr var(--control);
+}
+
+.pair.header.stored .in-store {
+  grid-area: 2 / 1 / auto / -1;
+}
+
+/* What follows from a choice stands under it, over the whole width. */
+.fields > .about {
+  grid-column: 1 / -1;
+}
+
 .tag {
   flex: none;
   white-space: nowrap;
@@ -1397,6 +1434,26 @@ button.link {
   .pair.header > :first-child,
   .pair.header > select {
     grid-column: 1 / -1;
+  }
+
+  .in-store {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pair.header.stored {
+    grid-template-columns: minmax(0, 1fr) var(--control);
+  }
+
+  .pair.header.stored > :first-child {
+    grid-column: 1;
+  }
+
+  .pair.header.stored > button {
+    grid-area: 1 / 2;
+  }
+
+  .pair.header.stored .in-store {
+    grid-row: 3;
   }
 
   .specs {

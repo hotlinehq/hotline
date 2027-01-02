@@ -44,7 +44,7 @@ const (
 // proxyconfig.ErrSecretStoreDown when the store is down, and another one
 // when it refuses.
 type Issuer interface {
-	Issue(issued *proxyconfig.Issued, request []byte, life time.Duration) ([][]byte, error)
+	Issue(issued *proxyconfig.IssuingRole, request []byte, life time.Duration) ([][]byte, error)
 }
 
 // signing is what every signer of the proxy is made with.
@@ -71,9 +71,14 @@ func newInterceptor(authority *proxyconfig.Cert, s signing) *interceptor {
 	return i
 }
 
-// Set puts in the authority of a new config, when it is another one.
+// Set puts in the authority of a new config, when it is another one. The
+// same one keeps the certificates already made, and asks its secret store
+// the way the new config says, which may log in another way.
 func (i *interceptor) Set(authority *proxyconfig.Cert) {
-	if i.current.Load().authority.Same(authority) {
+	if s := i.current.Load(); s.authority.Same(authority) {
+		for ; s != nil; s, authority = s.fallback, authority.Fallback {
+			s.issuedBy.Store(authority.Issued)
+		}
 		return
 	}
 	i.current.Store(newSigner(authority, i.signing))
@@ -96,6 +101,9 @@ func (i *interceptor) NotAfter() (time.Time, bool) {
 type signer struct {
 	signing
 	authority *proxyconfig.Cert
+	// issuedBy is how the newest config has a secret store issue for the
+	// authority; nil when it signs here.
+	issuedBy atomic.Pointer[proxyconfig.IssuingRole]
 	// keys are the key of each kind that every certificate uses. There is
 	// an ML-DSA-87 key only when every certificate in the authority's file
 	// has an ML-DSA key. They never leave memory: a store sees only their
@@ -108,16 +116,9 @@ type signer struct {
 
 	mu     sync.Mutex
 	leaves map[slotKey]leafSlot
-	// asking are the hosts a store is being asked about, each once.
-	asking map[string]*asked
-}
-
-// asked is one request to a store, which every handshake for its host
-// waits for.
-type asked struct {
-	done chan struct{}
-	cert *tls.Certificate
-	err  error
+	// asking are the hosts a store is being asked about: whoever calls one
+	// waits for the same answer.
+	asking map[string]func() (*tls.Certificate, error)
 }
 
 // slotKey names a slot: the kind of key its certificate has, and its
@@ -155,8 +156,9 @@ func newSigner(authority *proxyconfig.Cert, setup signing) *signer {
 	s := &signer{
 		signing: setup, authority: authority, seed: maphash.MakeSeed(),
 		keys:   map[leafKind]crypto.Signer{leafP384: newLeafKey(leafP384)},
-		leaves: map[slotKey]leafSlot{}, asking: map[string]*asked{},
+		leaves: map[slotKey]leafSlot{}, asking: map[string]func() (*tls.Certificate, error){},
 	}
+	s.issuedBy.Store(authority.Issued)
 	if authority.Issued != nil {
 		if authority.Fallback != nil {
 			s.fallback = newSigner(authority.Fallback, setup)
@@ -302,31 +304,33 @@ func (s *signer) issued(host string, now time.Time) (*tls.Certificate, error) {
 		s.mu.Unlock()
 		return nil, kept.refused
 	}
-	if a, waiting := s.asking[host]; waiting {
-		s.mu.Unlock()
-		<-a.done
-		return a.cert, a.err
+	ask, asked := s.asking[host]
+	if !asked {
+		ask = sync.OnceValues(func() (*tls.Certificate, error) { return s.renewed(slot, host, kept, now) })
+		s.asking[host] = ask
 	}
-	a := &asked{done: make(chan struct{})}
-	s.asking[host] = a
 	s.mu.Unlock()
+	return ask()
+}
 
-	a.cert, a.err = s.ask(host, now)
+// renewed asks the store for a certificate for host and keeps it in slot,
+// or why there is none. kept is what was there before.
+func (s *signer) renewed(slot slotKey, host string, kept leafSlot, now time.Time) (*tls.Certificate, error) {
+	cert, err := s.ask(host, now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.asking, host)
-	defer close(a.done)
 	switch {
-	case a.err == nil:
-		s.leaves[slot] = leafSlot{host: host, cert: a.cert}
+	case err == nil:
+		s.leaves[slot] = leafSlot{host: host, cert: cert}
 	case kept.cert != nil && now.Before(kept.cert.Leaf.NotAfter):
-		a.cert, a.err = kept.cert, nil
+		cert, err = kept.cert, nil
 		s.leaves[slot] = leafSlot{host: host, cert: kept.cert, until: now.Add(refusedFor)}
-	case !errors.Is(a.err, proxyconfig.ErrSecretStoreDown):
-		s.logger.Warn("the secret store gives no certificate for a site", "host", host, "cert", s.authority.Name, "problem", a.err.Error())
-		s.leaves[slot] = leafSlot{host: host, refused: a.err, until: now.Add(refusedFor)}
+	case !errors.Is(err, proxyconfig.ErrSecretStoreDown):
+		s.logger.Warn("the secret store gives no certificate for a site", "host", host, "cert", s.authority.Name, "problem", err.Error())
+		s.leaves[slot] = leafSlot{host: host, refused: err, until: now.Add(refusedFor)}
 	}
-	return a.cert, a.err
+	return cert, err
 }
 
 // errWrongCertificate is a certificate a store issued that is not the one
@@ -350,11 +354,11 @@ func (s *signer) ask(host string, now time.Time) (*tls.Certificate, error) {
 			request.Subject.CommonName = host
 		}
 	}
+	var chain [][]byte
 	der, err := x509.CreateCertificateRequest(rand.Reader, request, key)
-	if err != nil {
-		return nil, err
+	if err == nil {
+		chain, err = s.issuer.Issue(s.issuedBy.Load(), der, leafLife)
 	}
-	chain, err := s.issuer.Issue(s.authority.Issued, der, leafLife)
 	if err != nil {
 		return nil, err
 	}

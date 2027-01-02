@@ -1,6 +1,6 @@
 # CONNECT ingress decisions (Peter, 2026-10-29)
 
-*Since [listeners.md](listeners.md) (2026-11-13), every `listen.*` section is a named listener under `listeners`, `listen.admin` is the top-level `admin` section, and `issuers` is `certs`; the old keys are only warned about. The names below are as they were when decided.*
+*Since [listeners.md](listeners.md) (2026-11-13), every `listen.*` section is a named listener under `listeners`, `listen.admin` is the top-level `admin` section, and `issuers` is `certs`; the old keys are only warned about, and since 2027-01-02 as any name that is not a setting, with no word on the new one. The names below are as they were when decided.*
 
 Full wording in [docs/proxy-connect.md](../proxy-connect.md). Why: a proxy deployed apart from the apps needs the hop to it encrypted, with no change in the app.
 

@@ -43,6 +43,11 @@ func (l *loader) resolve(node *yaml.Node, setting place) {
 			return
 		}
 		if ref, isReference := storeReference(node); isReference {
+			if setting.first() == "secretStores" {
+				l.problem("%s: a secret store's own settings are read from { file: path } or { env: NAME }, not from a secret store", setting)
+				l.unknown(node, setting, source{text: ref.String(), stored: true})
+				return
+			}
 			ref.node, ref.setting = node, slices.Clone(setting)
 			l.stored = append(l.stored, ref)
 			return
@@ -164,25 +169,35 @@ func (l *loader) replace(node *yaml.Node, setting place, from, name string) {
 // resolveStored replaces the references that a secret store keeps the
 // value of, once the stores are known. A store that is down leaves its
 // values unknown, and the load is refused for that alone, unless something
-// else is wrong too.
+// else is wrong too. What is kept at one path is read once, so a
+// certificate and its key are from one version of it.
 func (l *loader) resolveStored(stores map[string]*SecretStore) {
+	type answer struct {
+		fields map[string]string
+		err    error
+	}
+	answers := map[[2]string]answer{}
 	for _, ref := range l.stored {
 		origin := source{text: ref.String(), stored: true}
-		l.pathInStore(ref.setting.String()+": path", ref.path)
 		store, known := stores[ref.store]
 		switch {
-		case ref.setting.first() == "secretStores":
-			l.problem("%s: a secret store's own settings are read from { file: path } or { env: NAME }, not from a secret store", ref.setting)
+		case !l.pathInStore(ref.setting.String()+": path", ref.path):
+			// It is refused, and not asked for.
 		case !known:
 			l.problem("%s names the secret store %s, which is not in secretStores", ref.setting, ref.store)
 		case l.machine != nil && store.OpenBao != nil:
-			fields, err := l.machine.readSecretStore(store, ref.path)
-			value, has := fields[ref.field]
+			at := [2]string{ref.store, ref.path}
+			read, asked := answers[at]
+			if !asked {
+				read.fields, read.err = l.machine.readSecretStore(store, ref.path)
+				answers[at] = read
+			}
+			value, has := read.fields[ref.field]
 			switch {
-			case errors.Is(err, ErrSecretStoreDown):
-				l.down = append(l.down, err)
-			case err != nil:
-				l.problem("%s: %v", ref.setting, err)
+			case errors.Is(read.err, ErrSecretStoreDown):
+				l.down = append(l.down, read.err)
+			case read.err != nil:
+				l.problem("%s: %v", ref.setting, read.err)
 			case !has:
 				l.problem("%s: the secret at %s in the secret store %s has no field %s", ref.setting, ref.path, ref.store, ref.field)
 			default:
@@ -261,7 +276,11 @@ func onlyReferences(setting place) bool {
 func (l *loader) secret(label string, node yaml.Node) (value, from string, ok bool) {
 	origin, known := l.sourceOf(node)
 	if !known {
-		l.problem("%s is read from { file: path } or { env: NAME }, or outside secretStores from { secretStore: name, path: path, field: name }", label)
+		certain := l.problem
+		if node.Kind != 0 && node.ShortTag() != "!!null" {
+			certain = l.certainProblem
+		}
+		certain("%s is read from { file: path } or { env: NAME }, or outside secretStores from { secretStore: name, path: path, field: name }", label)
 		return "", "", false
 	}
 	return target(&node).Value, origin.text, origin.known

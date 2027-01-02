@@ -36,7 +36,7 @@ One hardened image, `ghcr.io/hotlinehq/hotline-proxy`, for `linux/amd64` and `li
 | `/etc/hotline/tls/` | Secret, often from cert-manager | the certificate and key of a `tls` part |
 | `/etc/hotline/connect/` | Secret | the certificate authority of a `connect` part |
 
-Each is its own folder, side by side: Kubernetes and Docker can't mount a folder inside a read-only mounted folder. Changed files are picked up within 5 seconds with no restart ([proxy-config-reload.md](proxy-config-reload.md)); values read from `env` change only on a restart.
+Each is its own folder, side by side: Kubernetes and Docker can't mount a folder inside a read-only mounted folder. Changed files are picked up within 5 seconds with no restart ([proxy-config-reload.md](proxy-config-reload.md)); values read from `env` change only on a restart. With [OpenBao](proxy-secret-stores.md) the proxy can read its secrets and certificates from there instead, logged in as its pod.
 
 ## Running it
 

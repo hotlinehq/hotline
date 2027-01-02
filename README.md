@@ -78,6 +78,7 @@ certs:                                  # certificate pairs, named, used by the 
   shop:     { cert: { file: ./ca/shop.pem }, key: { file: ./ca/shop-key.pem } }           # a certificate authority the proxy signs with
   internal: { cert: { file: ./ca/internal.pem }, key: { file: ./ca/internal-key.pem } }   # an ordinary certificate
   batches:  { cert: { file: ./ca/batches.pem }, key: { file: ./ca/batches-key.pem } }     # a certificate authority that vouches for the ledger's keys
+  collector: { cert: { file: ./otlp/client.crt }, key: { file: ./otlp/client.key } }      # shown to a collector that asks who the proxy is
 
 listeners:                              # the ports and socket files apps reach the proxy on
   apps:                                 # forward proxy, Host header and vendor URL in path
@@ -169,7 +170,7 @@ exporters:                              # one or more; each gets the same record
       endpoint: https://otel.example.com:4318/otlp
       headers:
         Authorization: { env: OTLP_TOKEN }
-      tls: { ca: ./otlp/ca.crt, cert: ./otlp/client.crt, key: ./otlp/client.key }
+      tls: { ca: ./otlp/ca.crt, cert: collector }   # cert: a name in certs, the certificate the proxy shows
       compression: gzip                 # gzip (default) or none
       queueFolder: ./otlp-queue-hosted  # each exporter of logs or traces has its own disk queue
       queueDisk: 1GiB
@@ -187,7 +188,6 @@ telemetry:                              # the proxy's own health numbers, kept a
     endpoint: http://otel-collector.observability:4318
     metricInterval: 60s                 # how often the numbers go out
   disable: [go.*]                       # metrics to turn off, by name or prefix
-  pprof: false                          # true serves Go's profile pages on the admin port
 ```
 
 ## Test

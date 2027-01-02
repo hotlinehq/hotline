@@ -100,6 +100,10 @@ type program struct {
 	// tls makes the program's proxy port accept only TLS, with a
 	// certificate for hotline-proxy from the test certificate authority.
 	tls bool
+	// secretStores is the config's secretStores section, and exporterLines
+	// more lines for its exporter.
+	secretStores  string
+	exporterLines string
 	// profileAddr, when set, starts the program with --profile-address.
 	profileAddr string
 	// env is added to the program's environment, such as SSL_CERT_FILE,
@@ -163,6 +167,7 @@ func programScenario(sc *godog.ScenarioContext, binary string, ports *reservedPo
 	overlayCommandSteps(sc, p)
 	consoleProgramSteps(sc, p)
 	controlPlaneSteps(sc, p)
+	programStoreSteps(sc, p)
 
 	// Running the program.
 	sc.Step(`^hotline-proxy is run with "([^"]*)"$`, func(args string) error {
@@ -911,13 +916,13 @@ func (p *program) config(validateOnly bool) string {
 	if certs != "" {
 		certs = "certs:\n" + certs
 	}
-	return fmt.Sprintf(`%slisteners:
+	return fmt.Sprintf(`%s%slisteners:
   proxy:
     address: %q
 %sexporters:
   - otlp:
       endpoint: %s
-      queueFolder: queue
+%s      queueFolder: queue
       queueDisk: 64MiB
       metricInterval: 100ms
       logInterval: 100ms
@@ -932,7 +937,7 @@ integrations:
     apis: [test-vendor]
   - id: not-passed
     allowInternalIPs: true
-`, certs, "tcp://"+p.proxyAddr, listenTLS, endpoint, telemetry)
+`, p.secretStores, certs, "tcp://"+p.proxyAddr, listenTLS, endpoint, p.exporterLines, telemetry)
 }
 
 // configLabels are the hotline.config.version of each record, each checked

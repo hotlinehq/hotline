@@ -9,6 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ import (
 
 // Whoever writes the config chooses for each secret where it comes from: a
 // file, an environment variable or a secret store (Peter, 2027-01-01,
-// secret stores decision 11).
+// secret stores decision 2).
 var _ = Describe("A secret store", func() {
 	It("gives any setting a value", func() {
 		sut := forSecretStores()
@@ -39,6 +40,13 @@ var _ = Describe("A secret store", func() {
 		sut.keeps("secret/hotline/proxy", "key", key)
 		sut.section("certs: { proxy: { cert: { secretStore: main, path: secret/hotline/proxy, field: cert }, key: { secretStore: main, path: secret/hotline/proxy, field: key } } }")
 		Expect(sut.Load().Certs["proxy"].Certificate.Leaf.Subject.CommonName).To(Equal("proxy"))
+	})
+
+	It("gives a certificate and its key from one version, also when they change meanwhile", func() {
+		sut := forSecretStores()
+		sut.rotates("p")
+		sut.section("certs: { proxy: { cert: { secretStore: main, path: p, field: cert }, key: { secretStore: main, path: p, field: key } } }")
+		Expect(sut.Load().Certs).To(HaveKey("proxy"))
 	})
 
 	It("is never shown what it keeps in a problem, only where it is", func() {
@@ -92,9 +100,44 @@ var _ = Describe("A secret store", func() {
 		Entry("its mount leads elsewhere", "main: { openbao: { address: 'https://bao', login: { kubernetes: { role: r, mount: ../sys } } } }", "", `"../sys" is not a path in a secret store`),
 		Entry("its token is written out", "main: { openbao: { address: 'https://bao', login: { token: s3cret } } }", "", "secret store main: login.token is read from { file: path } or { env: NAME }"),
 		Entry("its token is in a store", "main: { openbao: { address: 'https://bao', login: { token: { secretStore: main, path: p, field: f } } } }", "", "secretStores.main.openbao.login.token: a secret store's own settings are read from"),
+		Entry("its address is in a store", "main: { openbao: { address: { secretStore: main, path: p, field: f }, login: { kubernetes: { role: r } } } }", "", "secretStores.main.openbao.address: a secret store's own settings are read from"),
 		Entry("a value names a store that is not there", bao, "records: { transform: [{ labels: { zone: { secretStore: gone, path: p, field: f } } }] }", "records.transform[0].labels.zone names the secret store gone, which is not in secretStores"),
 		Entry("a value leaves out its field", bao, "records: { transform: [{ labels: { zone: { secretStore: main, path: p } } }] }", "a value is written out, or read from"),
 		Entry("a path leads elsewhere", bao, "records: { transform: [{ labels: { zone: { secretStore: main, path: a/../../sys, field: f } } }] }", `"a/../../sys" is not a path in a secret store`),
+	)
+
+	DescribeTable("is never asked when",
+		func(address, path, problem string) {
+			sut := forSecretStores()
+			sut.env["ADDRESS"] = address
+			sut.stores = "main: { openbao: { address: { env: ADDRESS }, login: { kubernetes: { role: r } } } }"
+			sut.fails(errRefusedByStore)
+			sut.section(strings.Replace(storedHeader, "path: p", "path: "+path, 1))
+			Expect(sut.Problem()).To(And(ContainSubstring(problem), Not(ContainSubstring("permission denied"))))
+		},
+		Entry("its address is broken", "http://[::1", "p", "secret store main needs an address, as https://host:port"),
+		Entry("its address is of another kind", "ftp://bao", "p", "secret store main needs an address, as https://host:port"),
+		Entry("the path leads elsewhere", "https://bao", "../sys", `"../sys" is not a path in a secret store`),
+	)
+
+	// The control plane keeps and sends the config, so a secret written out
+	// is refused there, also next to a setting only the proxy can read.
+	DescribeTable("lets no secret be written out next to a setting only the proxy can read, such as",
+		func(stores, section, problem string) {
+			sut := forSecretStores()
+			sut.stores = stores
+			sut.section(section)
+			Expect(sut.ProblemAwayFromTheMachine()).To(ContainSubstring(problem))
+		},
+		Entry("a token", "main: { openbao: { address: { env: A }, login: { token: s3cret } } }", "", "login.token is read from { file: path }"),
+		Entry("one of two logins", "main: { openbao: { address: { env: A }, login: { token: s3cret, kubernetes: { role: r } } } }", "", "login.token is read from { file: path }"),
+		Entry("the secret of an AppRole", "main: { openbao: { address: https://bao, login: { appRole: { roleId: { env: A }, secretId: s3cret } } } }", "", "login.appRole.secretId is read from { file: path }"),
+		Entry("the key of a login", "main: { openbao: { address: https://bao, login: { certificate: { role: { env: A }, cert: { file: a }, key: s3cret } } } }", "", "login.certificate: key is read from { file: path }"),
+		Entry("a password in the address", "main: { openbao: { address: 'https://u:p@bao', login: { kubernetes: { role: { env: A } } } } }", "", "the address may hold no user name, password or query"),
+		Entry("a password in an address that is wrong otherwise", "main: { openbao: { address: 'https://u:p%ss@bao', login: { kubernetes: { role: { env: A } } } } }", "", "the address may hold no user name, password or query"),
+		Entry("a token in an address that is wrong otherwise", "main: { openbao: { address: 'bao.example:8200?token=s3cret', login: { kubernetes: { role: { env: A } } } } }", "", "the address may hold no user name, password or query"),
+		Entry("the key of a certificate", bao, "certs: { a: { cert: { file: a }, key: s3cret, fallback: { env: A } } }", "cert a: key is read from { file: path }"),
+		Entry("the key of a certificate that is issued", bao, "certs: { a: { key: s3cret, issued: { secretStore: main, pkiMount: { env: A }, pkiRole: r } } }", "cert a is either read, with cert and key, or issued"),
 	)
 
 	It("is refused when it has no such field", func() {
@@ -151,13 +194,13 @@ var _ = Describe("A secret store", func() {
 
 // An entry of certs is read from somewhere, or issued by a secret store,
 // whose authority's key never leaves it (Peter, 2027-01-01, secret stores
-// decision 13).
+// decision 3).
 var _ = Describe("A certificate in the config", func() {
 	It("is issued by a store, with others that take over when it is down", func() {
 		sut := forCertificates()
 		sut.section("certs: { sites: { issued: { secretStore: main, pkiMount: pki, pkiRole: hosts }, fallback: second }, second: { issued: { secretStore: other, pkiMount: pki/two, pkiRole: hosts }, fallback: ca }, ca: " + readFrom("ca") + " }")
 		sites := sut.Load().Certs["sites"]
-		Expect(sites.Issued).To(Equal(&proxyconfig.Issued{Store: sut.Load().SecretStores["main"], PKIMount: "pki", PKIRole: "hosts"}))
+		Expect(sites.Issued).To(Equal(&proxyconfig.IssuingRole{Store: sut.Load().SecretStores["main"], PKIMount: "pki", PKIRole: "hosts"}))
 		Expect(sites.Fallback.Issued.Store.Name).To(Equal("other"))
 		Expect(sites.Last().Name).To(Equal("ca"))
 	})
@@ -194,9 +237,8 @@ var _ = Describe("A certificate in the config", func() {
 			sut := forCertificates()
 			sut.keeps("ca", "key", sut.read("ca.key"))
 			sut.section(use + "\ncerts: { ca: { cert: { file: ca.crt }, key: { secretStore: main, path: ca, field: key } } }")
-			problem := "cert ca signs certificates, so its key may not be read from a secret store"
-			Expect(sut.Problem()).To(ContainSubstring(problem))
-			Expect(sut.ProblemAwayFromTheMachine()).To(ContainSubstring(problem))
+			Expect(sut.Problem()).To(ContainSubstring("cert ca is a certificate authority, so its key may not be read from a secret store"))
+			Expect(sut.ProblemAwayFromTheMachine()).To(ContainSubstring("cert ca signs certificates, so its key may not be read from a secret store"))
 		},
 		Entry("the sites apps call", "# connect: { cert: ca }"),
 		Entry("the sites of a TLS listener", "# tls: { cert: ca, mode: sign }"),
@@ -228,6 +270,14 @@ var _ = Describe("A certificate in the config", func() {
 		Entry("an authority, to a collector", "telemetry: { otlp: { endpoint: https://c.example, tls: { cert: ca } } }", "exporter https://c.example: tls: cert ca is a certificate authority, which the proxy does not show to a collector"),
 		Entry("missing, to a collector", "telemetry: { otlp: { endpoint: https://c.example, tls: { cert: gone } } }", "exporter https://c.example: tls names the cert gone, which is not in certs"),
 	)
+
+	It("that is an authority is refused when its key comes from a store, also when nothing uses it", func() {
+		sut := forCertificates()
+		sut.keeps("ca", "cert", sut.read("ca.crt"))
+		sut.keeps("ca", "key", sut.read("ca.key"))
+		sut.section("certs: { a: { cert: { secretStore: main, path: ca, field: cert }, key: { secretStore: main, path: ca, field: key } } }")
+		Expect(sut.Problem()).To(ContainSubstring("cert a is a certificate authority, so its key may not be read from a secret store"))
+	})
 
 	It("warns when nothing takes over while its store is down", func() {
 		sut := forCertificates()
@@ -273,6 +323,8 @@ type secretStoresSUT struct {
 	env      map[string]string
 	kept     map[string]map[string]string
 	failure  error
+	// rotating is a path where each read finds another certificate and key.
+	rotating string
 }
 
 func forSecretStores() *secretStoresSUT {
@@ -300,6 +352,10 @@ func (s *secretStoresSUT) keeps(path, field, value string) {
 	s.kept[path][field] = value
 }
 
+// rotates has every store keep another certificate and key at path each
+// time it is read.
+func (s *secretStoresSUT) rotates(path string) { s.rotating = path }
+
 // fails makes every store answer with err.
 func (s *secretStoresSUT) fails(err error) { s.failure = err }
 
@@ -312,7 +368,7 @@ func (s *secretStoresSUT) file(name, content string) {
 }
 
 func (s *secretStoresSUT) read(name string) string {
-	data, err := os.ReadFile(filepath.Join(s.dir, name))
+	data, err := fs.ReadFile(os.DirFS(s.dir), name)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	return string(data)
 }
@@ -386,6 +442,10 @@ func (s *secretStoresSUT) files() proxyconfig.Files {
 func (s *secretStoresSUT) load() (*proxyconfig.Config[string], error) {
 	lookup := func(name string) (string, bool) { v, set := s.env[name]; return v, set }
 	readSecret := func(_ *proxyconfig.SecretStore, path string) (map[string]string, error) {
+		if path == s.rotating {
+			cert, key := s.newCertificate("proxy", time.Hour)
+			return map[string]string{"cert": cert, "key": key}, nil
+		}
 		return s.kept[path], s.failure
 	}
 	return proxyconfig.Load(s.files(), s.path(), time.Now(), lookup, readSecret, buildUnlessBroken)

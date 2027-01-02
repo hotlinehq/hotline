@@ -92,7 +92,7 @@ func (p *Proxy) load() error {
 	// its own files the same way.
 	old := p.config.Load()
 	before := stat(r.watched(old))
-	cfg, err := loadConfig(r.files, r.path, r.clock.Now(), r.lookupEnv, r.stores)
+	cfg, err := loadConfig(r.files, r.path, r.clock.Now(), r.lookupEnv, r.stores, old.Certs)
 	// From now on the files of this load are watched, and after a failed
 	// one also those of the config still in use.
 	r.seen = r.watched(cfg)
@@ -154,7 +154,7 @@ func (p *Proxy) load() error {
 	}
 	p.config.Store(cfg)
 	p.handler.Config.Store(calls)
-	r.stores.Keep(cfg.SecretStores)
+	r.stores.Use(cfg.SecretStores)
 	p.relisten(cfg, sockets)
 	p.learned.Reloaded()
 	p.notary.Reloaded(calls, p.learned.Knows)

@@ -63,8 +63,8 @@ var _ = Describe("Reading secrets from OpenBao", func() {
 		sut := forStores()
 		sut.bao.Keep("secret/a", map[string]any{"f": "1"})
 		sut.Read("secret/a")
-		sut.Keep()
-		sut.Keep()
+		sut.Use()
+		sut.Use()
 		sut.bao.Answers(http.StatusServiceUnavailable)
 		Expect(sut.ReadError("secret/a")).To(MatchError(proxyconfig.ErrSecretStoreDown))
 	})
@@ -106,13 +106,12 @@ var _ = Describe("An OpenBao that is down", func() {
 		sut := forStores()
 		sut.bao.Answers(http.StatusTooManyRequests)
 		_, _ = sut.Reach(), sut.Reach()
-		Expect(sut.Trouble()).To(HaveKeyWithValue("main", ContainSubstring("429")))
+		Expect(sut.Log()).To(ContainSubstring("429"))
 		sut.bao.Answers(0)
 		sut.Wait(11 * time.Second)
 		_ = sut.Reach()
 		Expect(strings.Count(sut.Log(), "trouble with a secret store")).To(Equal(1))
 		Expect(strings.Count(sut.Log(), "the secret store answers again")).To(Equal(1))
-		Expect(sut.Trouble()).To(BeEmpty())
 	})
 
 	It("is down when nothing listens there", func() {
@@ -168,6 +167,74 @@ var _ = Describe("Looking for changes in OpenBao", func() {
 		Expect(sut.Changed()).To(BeTrue())
 	})
 
+	It("tells of a store that is back after it was needed to issue certificates", func() {
+		sut := forStores()
+		sut.bao.Answers(503)
+		Expect(sut.Reach()).NotTo(Succeed())
+
+		sut.Wait(10 * time.Second)
+		Expect(sut.Changed()).To(BeFalse())
+		sut.bao.Answers(0)
+		sut.Wait(10 * time.Second)
+		Expect(sut.Changed()).To(BeTrue())
+		Expect(sut.Changed()).To(BeFalse())
+	})
+
+	It("tells of a login that is taken after it was refused", func() {
+		sut := forStores()
+		sut.login(proxyconfig.OpenBaoLogin{Way: "jwt", Mount: "jwt", Role: "r", Secret: "a.b.c"})
+		Expect(sut.Reach()).To(MatchError(ContainSubstring("cannot log in")))
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeFalse())
+		sut.bao.Takes("jwt", map[string]string{"role": "r", "jwt": "a.b.c"})
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeTrue())
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeFalse())
+	})
+
+	It("does not take a store for back while only its login of before is still good", func() {
+		sut := forStores()
+		sut.bao.Keep("secret/a", map[string]any{"f": "1"})
+		sut.Read("secret/a")
+		sut.bao.Answers(503)
+		Expect(sut.ReadError("secret/b")).To(MatchError(proxyconfig.ErrSecretStoreDown))
+
+		sut.Wait(10 * time.Second)
+		Expect(sut.Changed()).To(BeFalse())
+		Expect(sut.Log()).NotTo(ContainSubstring("answers again"))
+		sut.bao.Answers(0)
+		sut.Wait(10 * time.Second)
+		Expect(sut.Changed()).To(BeTrue())
+		Expect(sut.Log()).To(ContainSubstring("answers again"))
+	})
+
+	It("takes a no for the answer of a store that is back", func() {
+		sut := forStores()
+		sut.store.OpenBao.Login = proxyconfig.OpenBaoLogin{Way: "token", Secret: "unknown-life"}
+		sut.bao.Knows("unknown-life", 0)
+		sut.bao.Keep("secret/a", map[string]any{"f": "1"})
+		sut.Read("secret/a")
+		sut.bao.Answers(503)
+		Expect(sut.ReadError("secret/b")).To(MatchError(proxyconfig.ErrSecretStoreDown))
+		sut.bao.Answers(403)
+		sut.Wait(10 * time.Second)
+		Expect(sut.Reach()).To(Succeed())
+	})
+
+	It("tells of a secret that was not there when it was read, once it is", func() {
+		sut := forStores()
+		Expect(sut.ReadError("secret/a")).To(MatchError(openbao.ErrRefused))
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeFalse())
+		sut.bao.Answers(http.StatusServiceUnavailable)
+		Expect(sut.ReadError("secret/a")).To(MatchError(proxyconfig.ErrSecretStoreDown), "it was never read")
+		sut.bao.Answers(0)
+		sut.bao.Keep("secret/a", map[string]any{"f": "1"})
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeTrue())
+	})
+
 	It("says nothing of a store that goes down", func() {
 		sut := forStores()
 		sut.bao.Keep("secret/a", map[string]any{"f": "1"})
@@ -212,7 +279,7 @@ var _ = Describe("Logging in to OpenBao", func() {
 		Expect(err).NotTo(MatchError(proxyconfig.ErrSecretStoreDown))
 		Expect(err).To(MatchError(ContainSubstring("cannot log in: refused: the secret store main, for auth/approle/login: invalid role or secret")))
 		Expect(err.Error() + sut.Log()).NotTo(ContainSubstring("s3cret"))
-		Expect(sut.Trouble()).To(HaveKey("main"))
+		Expect(sut.Log()).To(ContainSubstring("trouble with a secret store"))
 	})
 
 	It("is refused outside Kubernetes, where there is no token for the pod", func() {
@@ -267,14 +334,15 @@ var _ = Describe("Logging in to OpenBao", func() {
 		Expect(sut.Logins()).To(Equal(2))
 	})
 
-	It("keeps the token in use until it ends when the store is down", func() {
+	It("keeps the token in use until it ends when a new one is refused", func() {
 		sut := forStores()
+		sut.bao.Grants(time.Hour, false)
 		Expect(sut.Reach()).To(Succeed())
-		sut.bao.Answers(http.StatusServiceUnavailable)
+		sut.bao.Takes("kubernetes", map[string]string{"role": "another"})
 		sut.Wait(45 * time.Minute)
 		Expect(sut.Reach()).To(Succeed())
 		sut.Wait(20 * time.Minute)
-		Expect(sut.Reach()).To(MatchError(proxyconfig.ErrSecretStoreDown))
+		Expect(sut.Reach()).To(MatchError(ContainSubstring("invalid role or secret")))
 	})
 
 	It("happens again once after the token was revoked", func() {
@@ -319,6 +387,7 @@ var _ = Describe("Logging in to OpenBao", func() {
 		sut := forStores()
 		sut.login(proxyconfig.OpenBaoLogin{Way: "token", Secret: "s3cret"})
 		Expect(sut.ReadError("secret/a")).To(MatchError(ContainSubstring("permission denied")))
+		Expect(sut.Log()).To(ContainSubstring("the token is wrong, or may not ask"))
 	})
 
 	It("is over once a ready token has ended", func() {
@@ -328,7 +397,7 @@ var _ = Describe("Logging in to OpenBao", func() {
 		Expect(sut.Reach()).To(Succeed())
 		sut.Wait(2 * time.Hour)
 		Expect(sut.Reach()).To(MatchError(ContainSubstring("cannot log in")))
-		Expect(sut.Trouble()).To(HaveKey("main"))
+		Expect(sut.Log()).To(ContainSubstring("trouble with a secret store"))
 	})
 })
 
@@ -350,7 +419,7 @@ var _ = Describe("A certificate issued by OpenBao", func() {
 		_, err := sut.Issue("hosts", "other.test")
 		Expect(err).To(MatchError(openbao.ErrRefused))
 		Expect(err).To(MatchError(ContainSubstring("not allowed by this role")))
-		Expect(sut.Trouble()).To(BeEmpty())
+		Expect(sut.Log()).NotTo(ContainSubstring("trouble"))
 	})
 
 	It("comes with the one authority that issued it when there is no chain", func() {
@@ -379,8 +448,46 @@ var _ = Describe("The secret stores of a config", func() {
 		sut := forStores()
 		sut.bao.Answers(http.StatusServiceUnavailable)
 		_ = sut.Reach()
-		sut.stores.Keep(nil)
-		Expect(sut.Trouble()).To(BeEmpty())
+		sut.stores.Use(nil)
+		sut.bao.Answers(0)
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeFalse())
+	})
+
+	It("keep what the config in use read while another one is refused", func() {
+		sut := forStores()
+		sut.bao.Keep("secret/a", map[string]any{"f": "1"})
+		sut.Read("secret/a")
+		sut.Use()
+		sut.withAnotherConfig(func() {
+			sut.at("http://127.0.0.1:1")
+			Expect(sut.ReadError("secret/a")).To(MatchError(proxyconfig.ErrSecretStoreDown))
+			sut.at("http://127.0.0.1:2")
+			Expect(sut.ReadError("secret/a")).To(MatchError(proxyconfig.ErrSecretStoreDown))
+		})
+
+		sut.bao.Keep("secret/a", map[string]any{"f": "2"})
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeTrue(), "it still looks at the store in use")
+		sut.bao.Answers(http.StatusServiceUnavailable)
+		Expect(sut.Read("secret/a")).To(HaveKeyWithValue("f", "2"))
+		Expect(sut.Logins()).To(Equal(1))
+	})
+
+	It("tell that the store of a config that waits is back, also when the one in use was needed since", func() {
+		sut := forStores()
+		Expect(sut.Reach()).To(Succeed())
+		sut.Use()
+		sut.withAnotherConfig(func() {
+			sut.store.OpenBao.Namespace = "team"
+			sut.bao.Answers(http.StatusServiceUnavailable)
+			Expect(sut.Reach()).To(MatchError(proxyconfig.ErrSecretStoreDown))
+		})
+
+		_ = sut.Reach()
+		sut.bao.Answers(0)
+		sut.Wait(time.Minute)
+		Expect(sut.Changed()).To(BeTrue())
 	})
 })
 
@@ -431,7 +538,16 @@ func (s *storesSUT) at(address string)                  { s.store.OpenBao.Addres
 func (s *storesSUT) newConfig() {
 	settings := *s.store.OpenBao
 	s.store = &proxyconfig.SecretStore{Name: s.store.Name, OpenBao: &settings}
-	s.Keep()
+	s.Use()
+}
+
+// withAnotherConfig tries a config whose stores are set up another way, and
+// goes back to the one before.
+func (s *storesSUT) withAnotherConfig(try func()) {
+	before := *s.store.OpenBao
+	s.store = &proxyconfig.SecretStore{Name: s.store.Name, OpenBao: new(*s.store.OpenBao)}
+	try()
+	s.store = &proxyconfig.SecretStore{Name: s.store.Name, OpenBao: &before}
 }
 
 func (s *storesSUT) leaveKubernetes() { Expect(os.Remove(s.account)).To(Succeed()) }
@@ -495,13 +611,12 @@ func (s *storesSUT) ReadError(path string) error {
 	return err
 }
 
-func (s *storesSUT) Reach() error               { return s.stores.Reach(s.store) }
-func (s *storesSUT) Changed() bool              { return s.stores.Changed() }
-func (s *storesSUT) Trouble() map[string]string { return s.stores.Trouble() }
+func (s *storesSUT) Reach() error  { return s.stores.Reach(s.store) }
+func (s *storesSUT) Changed() bool { return s.stores.Changed() }
 
-// Keep tells the stores that the config that read last is in use.
-func (s *storesSUT) Keep() {
-	s.stores.Keep(map[string]*proxyconfig.SecretStore{"main": s.store})
+// Use tells the stores that the config that read last is in use.
+func (s *storesSUT) Use() {
+	s.stores.Use(map[string]*proxyconfig.SecretStore{"main": s.store})
 }
 
 // Logins is how often the proxy logged in with Kubernetes.
@@ -513,7 +628,7 @@ func (s *storesSUT) Issue(role, host string) ([]*x509.Certificate, error) {
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
 	request, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{DNSNames: []string{host}}, key)
 	Expect(err).WithOffset(1).NotTo(HaveOccurred())
-	ders, err := s.stores.Issue(&proxyconfig.Issued{Store: s.store, PKIMount: "pki", PKIRole: role}, request, time.Hour)
+	ders, err := s.stores.Issue(&proxyconfig.IssuingRole{Store: s.store, PKIMount: "pki", PKIRole: role}, request, time.Hour)
 	var chain []*x509.Certificate
 	for _, der := range ders {
 		c, err := x509.ParseCertificate(der)

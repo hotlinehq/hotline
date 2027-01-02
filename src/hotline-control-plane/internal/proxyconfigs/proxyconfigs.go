@@ -76,11 +76,11 @@ type Settings struct {
 	Records    map[string]any `json:"records,omitempty"`
 	Ledger     map[string]any `json:"ledger,omitempty"`
 	SpecChecks map[string]any `json:"specChecks,omitempty"`
-	// Certificates are the shared ones it uses, each named by its ID. A save
-	// fills each with a copy of it as it is then, so that a version says what
-	// proxies got. Each is in certs under its ID in a proxy's config file,
-	// which listeners and the ledger name.
-	Certificates []Part `json:"certificates,omitempty"`
+	// SecretStores are those it uses, each named by its ID. A save fills each
+	// with a copy of it as it is then, so that a version says what proxies
+	// got. Each is in secretStores under its ID in a proxy's config file,
+	// which certs and references name.
+	SecretStores []SecretStore `json:"secretStores,omitempty"`
 }
 
 // UsedAPI is an api that integrations have.
@@ -101,7 +101,7 @@ type UsedAPI struct {
 type Store interface {
 	// SaveProxyConfig adds a version of a proxy config, when Check finds
 	// nothing wrong next to the newest versions of all proxy configs and all
-	// parts of the organization. Nothing else changes them in the meantime.
+	// secret stores of the organization. Nothing else changes them in the meantime.
 	SaveProxyConfig(ctx context.Context, by uuid.UUID, config ProxyConfig) error
 	// ProxyConfigs are the newest versions of those of one organization, in the
 	// order of their names.
@@ -119,17 +119,16 @@ type Store interface {
 	// UsedAPIs are the apis that integrations of the organization have, in the
 	// order of their names.
 	UsedAPIs(ctx context.Context, organization uuid.UUID) ([]UsedAPI, error)
-	// SavePart adds a part, or its next version, when Check finds nothing
-	// wrong next to all parts of the organization, together with new
-	// versions of the configs that use it, each checked as SaveProxyConfig
-	// does next to the part's new version.
-	SavePart(ctx context.Context, by uuid.UUID, part Part, configs []ProxyConfig) error
-	// Parts are all parts of an organization, by kind
-	// and then in the order of their names.
-	Parts(ctx context.Context, organization uuid.UUID) ([]Part, error)
-	// DeletePart deletes a part of a kind when CheckDelete finds nothing
-	// wrong, or gives ErrPartNotFound.
-	DeletePart(ctx context.Context, by, organization uuid.UUID, kind Kind, id uuid.UUID) error
+	// SaveSecretStore adds a secret store, or its next version, when Check
+	// finds nothing wrong next to all secret stores of the organization,
+	// together with new versions of the configs that use it, each checked as
+	// SaveProxyConfig does next to the secret store's new version.
+	SaveSecretStore(ctx context.Context, by uuid.UUID, store SecretStore, configs []ProxyConfig) error
+	// SecretStores are those of an organization, in the order of their names.
+	SecretStores(ctx context.Context, organization uuid.UUID) ([]SecretStore, error)
+	// DeleteSecretStore deletes a secret store when CheckDelete finds nothing
+	// wrong, or gives ErrSecretStoreNotFound.
+	DeleteSecretStore(ctx context.Context, by, organization, id uuid.UUID) error
 
 	// ReadySpecFile is the file of a ready version of a spec: the converted one
 	// when there is one, and else the file as it came.
@@ -187,11 +186,11 @@ func (p *ProxyConfigs) save(ctx context.Context, by uuid.UUID, config ProxyConfi
 	if err != nil {
 		return ProxyConfig{}, err
 	}
-	parts, err := p.store.Parts(ctx, config.Organization)
+	secretStores, err := p.store.SecretStores(ctx, config.Organization)
 	if err != nil {
 		return ProxyConfig{}, err
 	}
-	if config.Settings, err = config.Settings.withCopies(parts); err != nil {
+	if config.Settings, err = config.Settings.withCopies(secretStores); err != nil {
 		return ProxyConfig{}, err
 	}
 	if problems := config.Settings.problems(address); len(problems) > 0 {
@@ -224,9 +223,9 @@ func (p *ProxyConfigs) sourceAddress(ctx context.Context, organization uuid.UUID
 const mostConfigs = 100
 
 // Check says why a version cannot be saved next to the newest versions of all
-// proxy configs of its organization, and all its collectors and certificates.
-func (c ProxyConfig) Check(all []ProxyConfig, parts []Part) error {
-	if err := c.Settings.checkCopies(parts); err != nil {
+// proxy configs of its organization, and all its secret stores.
+func (c ProxyConfig) Check(all []ProxyConfig, secretStores []SecretStore) error {
+	if err := c.Settings.checkCopies(secretStores); err != nil {
 		return err
 	}
 	before := 0

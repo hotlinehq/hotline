@@ -226,7 +226,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 	if o.SecretStores == nil {
 		o.SecretStores = NewSecretStores(o.RootCAs, o.Clock, o.Logger)
 	}
-	cfg, err := loadConfig(o.Files, o.ConfigPath, o.Clock.Now(), o.LookupEnv, o.SecretStores)
+	cfg, err := loadConfig(o.Files, o.ConfigPath, o.Clock.Now(), o.LookupEnv, o.SecretStores, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +333,7 @@ func Start(ctx context.Context, o Options) (*Proxy, error) {
 		p.listeners = append(p.listeners, h.NewListening(c, sockets[c.URL()].Take(), newServer))
 	}
 	p.reload = &reloader{files: o.Files, path: o.ConfigPath, clock: o.Clock, lookupEnv: o.LookupEnv, stores: o.SecretStores, logger: o.Logger}
-	o.SecretStores.Keep(cfg.SecretStores)
+	o.SecretStores.Use(cfg.SecretStores)
 	// From now on the own telemetry reads the listeners' certificates from a goroutine of its own, under partsMu, as
 	// a reload may change them.
 	own.Observe(p.certificates, line.Held)
@@ -393,7 +393,7 @@ func closeSockets(sockets map[string]*ingress.Socket) {
 // in to those that issue certificates, as a start does. A config with problems is refused with all of
 // them listed. A valid config may still come with warnings, as at start.
 func Validate(configPath string, clock Clock, lookupEnv func(string) (string, bool), stores *SecretStores) ([]string, error) {
-	cfg, err := loadConfig(config.Disk{}, configPath, clock.Now(), lookupEnv, stores)
+	cfg, err := loadConfig(config.Disk{}, configPath, clock.Now(), lookupEnv, stores, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -525,11 +525,11 @@ func ConsoleLogger(out io.Writer, terminal func() (int, bool), lookupEnv func(st
 
 // loadConfig loads the config at path, its specs checked with the
 // santhosh schema engine: the proxy is where the engine is chosen. Every
-// certificate it needs can then be had.
-func loadConfig(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool), stores *SecretStores) (*config.Config, error) {
+// certificate it needs can then be had, or is in use already, in running.
+func loadConfig(files proxyconfig.Files, path string, now time.Time, lookupEnv func(string) (string, bool), stores *SecretStores, running map[string]*proxyconfig.Cert) (*config.Config, error) {
 	cfg, err := config.Load(files, path, now, lookupEnv, stores.Read, santhosh.NewEngine)
 	if err == nil {
-		err = reachIssuers(cfg, stores)
+		err = reachIssuers(cfg, stores, running)
 	}
 	return cfg, err
 }

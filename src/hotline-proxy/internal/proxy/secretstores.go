@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 
 	proxyconfig "hotline-proxy-config"
@@ -29,9 +30,10 @@ func NewSecretStores(rootCAs *x509.CertPool, clock Clock, logger *slog.Logger) *
 
 // reachIssuers makes sure that every certificate a secret store issues can
 // be had: the proxy is logged in to the store, or has a fallback that works
-// without it. A store that refuses the login is a mistake in the config,
+// without it. One that the running config already has issued the same way
+// may wait for its store, as it does without a reload. A store that refuses the login is a mistake in the config,
 // fallback or not.
-func reachIssuers(cfg *config.Config, stores *SecretStores) error {
+func reachIssuers(cfg *config.Config, stores *SecretStores, running map[string]*proxyconfig.Cert) error {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Certs)) {
 		cert := cfg.Certs[name]
 		if cert.Issued == nil {
@@ -42,11 +44,17 @@ func reachIssuers(cfg *config.Config, stores *SecretStores) error {
 		case err == nil:
 		case !errors.Is(err, ErrSecretStoreDown):
 			return fmt.Errorf("%w: cert %s: %w", proxyconfig.ErrInvalid, name, err)
-		case !anyReached(cert.Fallback, stores):
+		case !anyReached(cert.Fallback, stores) && !alreadyIssued(running[name], cert):
 			return fmt.Errorf("cert %s: %w", name, err)
 		}
 	}
 	return nil
+}
+
+// alreadyIssued says whether running is cert, issued by the same store with
+// the same login.
+func alreadyIssued(running, cert *proxyconfig.Cert) bool {
+	return running.Same(cert) && reflect.DeepEqual(running.Issued.Store, cert.Issued.Store)
 }
 
 // anyReached says whether cert or one of its fallbacks can sign now.

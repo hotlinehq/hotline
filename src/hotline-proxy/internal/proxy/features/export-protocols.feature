@@ -45,8 +45,8 @@ Feature: How OpenTelemetry data is sent
       | speaks only TLS 1.2                 |
 
   Scenario: Mutual TLS
-    In mutual TLS the proxy also shows a certificate of its own, from
-    tls.cert and tls.key.
+    In mutual TLS the proxy also shows a certificate of its own, the one of
+    certs that tls.cert names.
     Given a receiver over TLS that asks for a client certificate
     When a call ends
     Then the receiver saw the proxy's client certificate

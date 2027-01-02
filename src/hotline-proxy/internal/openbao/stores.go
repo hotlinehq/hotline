@@ -9,10 +9,11 @@ import (
 	"cmp"
 	"context"
 	"crypto/x509"
-	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,26 +45,42 @@ type Stores struct {
 	setup Setup
 
 	mu sync.Mutex
-	// clients are the stores by name, as the config last named them.
-	clients map[string]*client
+	// inUse are the stores of the config in use by name, and tried the
+	// newest others a config named: one that was refused, or waits for a
+	// store, does not touch what the proxy runs with.
+	inUse, tried map[string]*client
 }
 
 // New holds no store yet; each is reached when it is first asked.
 func New(setup Setup) *Stores {
 	setup.ServiceAccount = cmp.Or(setup.ServiceAccount, serviceAccount)
-	return &Stores{setup: setup, clients: map[string]*client{}}
+	return &Stores{setup: setup, inUse: map[string]*client{}, tried: map[string]*client{}}
 }
 
-// client is the client of a store, a new one when its settings changed.
+// client is the client of a store, a new one when its settings are new.
 func (s *Stores) client(store *proxyconfig.SecretStore) *client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c := s.clients[store.Name]
-	if c == nil || !reflect.DeepEqual(c.settings, *store.OpenBao) {
-		c = newClient(store, s.setup)
-		s.clients[store.Name] = c
+	if c := s.known(store); c != nil {
+		return c
 	}
+	if before := s.tried[store.Name]; before != nil {
+		before.http.CloseIdleConnections()
+	}
+	c := newClient(store, s.setup)
+	s.tried[store.Name] = c
 	return c
+}
+
+// known is the client of a store with these settings, nil without one. The
+// caller holds the lock.
+func (s *Stores) known(store *proxyconfig.SecretStore) *client {
+	for _, c := range []*client{s.inUse[store.Name], s.tried[store.Name]} {
+		if c != nil && reflect.DeepEqual(c.settings, *store.OpenBao) {
+			return c
+		}
+	}
+	return nil
 }
 
 // Read reads the fields kept at path. While the store is down it gives
@@ -79,7 +96,7 @@ func (s *Stores) Read(store *proxyconfig.SecretStore, path string) (map[string]s
 func (s *Stores) Reach(store *proxyconfig.SecretStore) error {
 	c := s.client(store)
 	err := c.reach()
-	if errors.Is(err, proxyconfig.ErrSecretStoreDown) {
+	if err != nil {
 		c.miss()
 	}
 	return err
@@ -90,53 +107,46 @@ func (s *Stores) Reach(store *proxyconfig.SecretStore) error {
 // gives the certificate, then those above it. Its error is
 // proxyconfig.ErrSecretStoreDown only when the store is down, never when
 // it refuses.
-func (s *Stores) Issue(issued *proxyconfig.Issued, request []byte, life time.Duration) ([][]byte, error) {
+func (s *Stores) Issue(issued *proxyconfig.IssuingRole, request []byte, life time.Duration) ([][]byte, error) {
 	return s.client(issued.Store).issue(issued, request, life)
 }
 
-// Keep forgets every store that is not among stores, the ones of the
-// config now in use, and every secret that config did not read.
-func (s *Stores) Keep(stores map[string]*proxyconfig.SecretStore) {
+// Use says that the config with these stores is now the one in use. Every
+// other store is forgotten, and every secret that config did not read.
+func (s *Stores) Use(stores map[string]*proxyconfig.SecretStore) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for name, c := range s.clients {
-		if stores[name] == nil {
-			delete(s.clients, name)
-			c.http.CloseIdleConnections()
-			continue
+	inUse := map[string]*client{}
+	for name, store := range stores {
+		if c := s.known(store); c != nil {
+			inUse[name] = c
+			c.forgetUnread()
 		}
-		c.keep()
 	}
+	for _, c := range s.all() {
+		if inUse[c.name] != c {
+			c.http.CloseIdleConnections()
+		}
+	}
+	s.inUse, s.tried = inUse, map[string]*client{}
+}
+
+// all are the clients of every store. The caller holds the lock.
+func (s *Stores) all() []*client {
+	return slices.AppendSeq(slices.Collect(maps.Values(s.inUse)), maps.Values(s.tried))
 }
 
 // Changed says whether a store now keeps something else than the proxy
-// last read there, or is back after it was missed, so the config should
+// last read there, or takes requests again after one it could not take, so the config should
 // be loaded again. It may be asked often: each store is looked at once a
 // minute. Doing so also keeps the proxy logged in.
 func (s *Stores) Changed() bool {
 	s.mu.Lock()
-	clients := make([]*client, 0, len(s.clients))
-	for _, c := range s.clients {
-		clients = append(clients, c)
-	}
+	clients := s.all()
 	s.mu.Unlock()
 	changed := false
 	for _, c := range clients {
 		changed = c.changed() || changed
 	}
 	return changed
-}
-
-// Trouble says what is wrong with each store now, by name; nothing for one
-// that answers.
-func (s *Stores) Trouble() map[string]string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	trouble := map[string]string{}
-	for name, c := range s.clients {
-		if problem := c.trouble(); problem != "" {
-			trouble[name] = problem
-		}
-	}
-	return trouble
 }

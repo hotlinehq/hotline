@@ -208,17 +208,18 @@ func startFromServer(logger *slog.Logger, agent *opamp.Agent, configs <-chan sen
 func watchServer(p *proxy.Proxy, agent *opamp.Agent, configs <-chan sent, signals, reloads <-chan os.Signal) os.Signal {
 	check := time.NewTicker(checkEvery)
 	defer check.Stop()
-	// waiting is the last config sent, while all it waits for is a secret
-	// store that is down.
+	// waiting is the last config sent, while it cannot be used. What it
+	// needs, such as a secret store that is down or a secret not yet in one,
+	// may be there later. refused is why it could not, as last reported.
 	var waiting *sent
+	refused := ""
 	use := func(s sent) {
 		err := s.err
 		if err == nil {
 			err = p.Use(s.cfg.Files, s.cfg.Path)
 		}
-		again := waiting != nil
 		waiting = nil
-		if errors.Is(err, proxy.ErrSecretStoreDown) {
+		if err != nil && s.err == nil {
 			waiting = &s
 		}
 		switch {
@@ -226,7 +227,8 @@ func watchServer(p *proxy.Proxy, agent *opamp.Agent, configs <-chan sent, signal
 			agent.Applied(s.cfg.Hash, p.ConfigVersion())
 			// It read the proxy's own files too, and they loaded.
 			agent.Health(nil)
-		case !again || waiting == nil:
+		case err.Error() != refused:
+			refused = err.Error()
 			agent.Failed(s.cfg.Hash, err)
 		}
 	}
@@ -235,10 +237,13 @@ func watchServer(p *proxy.Proxy, agent *opamp.Agent, configs <-chan sent, signal
 		case sig := <-signals:
 			return sig
 		case s := <-configs:
-			waiting = nil
+			refused = ""
 			use(s)
 		case <-reloads:
 			agent.Health(p.Reload())
+			if waiting != nil {
+				use(*waiting)
+			}
 		case <-check.C:
 			reloaded, err := p.CheckForChanges()
 			if reloaded {

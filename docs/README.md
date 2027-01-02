@@ -14,6 +14,7 @@
 - [The control plane's Docker image](control-plane-docker-image.md), with a Docker Compose example.
 - [The proxy as a program file](proxy-binaries.md), for Linux and macOS without Docker.
 - [TLS from apps to the proxy](proxy-tls-from-apps.md)
+- [Secret stores: secrets and certificates from OpenBao](proxy-secret-stores.md)
 
 ## The control plane
 

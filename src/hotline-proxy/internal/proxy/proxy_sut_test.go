@@ -124,9 +124,11 @@ type configPlace int
 
 // The places, in the order of the file.
 const (
+	// configSecretStores is the secretStores section.
+	configSecretStores configPlace = iota
 	// configCerts is the entries of the certs section; an entry may start
 	// with the section's own "certs:" line, which is written once.
-	configCerts configPlace = iota
+	configCerts
 	// configListeners is the proxy port and the listeners a scenario wrote,
 	// and configIngressListeners the capture and transparent listeners after
 	// them.
@@ -177,6 +179,7 @@ func (sut *proxySUT) configText() string {
 	if sut.idle {
 		return "listeners: {}\n"
 	}
+	b.WriteString(sut.section(configSecretStores))
 	b.WriteString(sut.certsSection())
 	b.WriteString("listeners:\n" + sut.section(configListeners) + sut.section(configIngressListeners))
 	b.WriteString("exporters:\n" + sut.section(configExporters))

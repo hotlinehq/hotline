@@ -331,6 +331,9 @@ func (n *Notary) tick() {
 	defer n.mu.Unlock()
 	// A tick that fired as the proxy stopped does nothing.
 	if !n.stopped {
+		// Without calls nothing else asks for the key. A new one may need a
+		// secret store, so it is there before the next batch does.
+		_ = n.keyInUse(n.clock.Now())
 		for _, ch := range n.chains {
 			if ch.open != nil {
 				n.close(ch, false)

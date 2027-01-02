@@ -158,7 +158,7 @@ Feature: The hotline-proxy program
     Given a config file whose tls key file does not exist
     When hotline-proxy is run with "validate --config hotline-proxy.yaml"
     Then it exits with code 1
-    And standard error says "cert app: the cert or key file cannot be read"
+    And standard error says "certs.app.key: the file ./tls/key.pem cannot be read"
 
   Scenario: validate lists every problem of a config
     Given a config file with no listeners section and no exporters

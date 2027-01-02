@@ -81,7 +81,7 @@ func refused(err error) error {
 		return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}
 	}
 	switch {
-	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName), errors.Is(err, integrations.ErrName), errors.Is(err, apikeys.ErrName), errors.Is(err, proxyconfigs.ErrName), errors.Is(err, proxyconfigs.ErrPartName):
+	case errors.Is(err, accounts.ErrName), errors.Is(err, proxies.ErrName), errors.Is(err, integrations.ErrName), errors.Is(err, apikeys.ErrName), errors.Is(err, proxyconfigs.ErrName), errors.Is(err, proxyconfigs.ErrSecretStoreName):
 		return brokenRule("body.name", err)
 	case errors.Is(err, specs.ErrAddress):
 		return brokenRule("body.from.url", err)
@@ -122,7 +122,7 @@ func refused(err error) error {
 		return brokenRule("body.specVersionId", err)
 	case errors.Is(err, integrations.ErrNoAPI), errors.Is(err, integrations.ErrSharedHost):
 		return brokenRule("body.apiIds", err)
-	case errors.Is(err, apikeys.ErrNotFound), errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrAPINotFound), errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload), errors.Is(err, proxyconfigs.ErrNotFound), errors.Is(err, proxyconfigs.ErrPartNotFound), errors.Is(err, proxyconfigs.ErrNoPart):
+	case errors.Is(err, apikeys.ErrNotFound), errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrAPINotFound), errors.Is(err, accounts.ErrNotFound), errors.Is(err, accounts.ErrLink), errors.Is(err, proxies.ErrNotFound), errors.Is(err, specs.ErrNotFound), errors.Is(err, specs.ErrNoUpload), errors.Is(err, proxyconfigs.ErrNotFound), errors.Is(err, proxyconfigs.ErrSecretStoreNotFound), errors.Is(err, proxyconfigs.ErrNoSecretStore):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
 	case errors.Is(err, accounts.ErrNoLoginService), errors.Is(err, loginservice.ErrNothingToTest):
 		return &operation.ProblemError{Status: http.StatusNotFound, Detail: err.Error()}
@@ -140,7 +140,7 @@ func refused(err error) error {
 		proxies.ErrNameTaken, apikeys.ErrNameTaken, specs.ErrNameTaken, specs.ErrNoFile, specs.ErrNotConverted, specs.ErrNotJoined, specs.ErrNotCompared, specs.ErrOtherSpec, specs.ErrNotReady, specs.ErrChecking, specs.ErrReady,
 		integrations.ErrAPINameTaken, integrations.ErrAPIUsed, integrations.ErrHostUsed,
 		proxyconfigs.ErrNameTaken, proxyconfigs.ErrOldVersion, proxyconfigs.ErrTooMany, proxyconfigs.ErrNoSource,
-		proxyconfigs.ErrPartNameTaken, proxyconfigs.ErrPartInUse, proxyconfigs.ErrPartOldVersion, proxyconfigs.ErrPartChanged, proxyconfigs.ErrTooManyParts,
+		proxyconfigs.ErrSecretStoreNameTaken, proxyconfigs.ErrSecretStoreInUse, proxyconfigs.ErrSecretStoreOldVersion, proxyconfigs.ErrSecretStoreChanged, proxyconfigs.ErrTooManySecretStores,
 	} {
 		if errors.Is(err, conflict) {
 			return &operation.ProblemError{Status: http.StatusConflict, Detail: err.Error()}
