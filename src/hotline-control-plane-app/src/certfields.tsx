@@ -142,10 +142,14 @@ function About({
   const hasBackup = line.value['fallback'] !== undefined;
   return (
     <div className="about">
-      <Note kind={isWrong ? 'failed' : typeof issuer === 'string' && !hasBackup ? 'refused' : 'info'}>
+      <Note kind={isWrong ? 'failed' : isIssued(line) && !hasBackup ? 'refused' : 'info'}>
         <p>
-          {typeof issuer === 'string' ? (
-            <AboutIssued line={line} store={nameIn(stores)(issuer)} isRecords={isRecords} />
+          {isIssued(line) ? (
+            <AboutIssued
+              line={line}
+              store={typeof issuer === 'string' ? nameIn(stores)(issuer) : 'the secret store'}
+              isRecords={isRecords}
+            />
           ) : isWrong ? (
             <b>Its key must never leave the store.</b>
           ) : keyLeaves(line) ? (

@@ -130,7 +130,7 @@ export const needs = (line: PartLine, store: string): boolean =>
 // sourceOf says in short where a certificate comes from.
 export function sourceOf(line: PartLine, nameOf: (store: string) => string): string {
   const issuer = valueAt(line.value, ['issued', 'secretStore']);
-  if (typeof issuer === 'string') return `issued by ${nameOf(issuer)}`;
+  if (isIssued(line)) return `issued by ${typeof issuer === 'string' ? nameOf(issuer) : 'a secret store'}`;
   const reference = referenceOf(line.value['key']);
   if (reference?.from === 'secretStore') return `from ${nameOf(reference.store)}`;
   return reference?.from === 'env' ? 'from variables' : 'from files';
@@ -151,7 +151,10 @@ export function storesIn(lines: SettingLines, stores: readonly { id: string }[])
       for (const [key, each] of Object.entries(value))
         if (key !== 'secretStore') look(each);
         else if (typeof each === 'string') named.add(each);
-        else for (const id of lines.secretStores) named.add(id);
+        else {
+          for (const id of lines.secretStores) named.add(id);
+          look(each);
+        }
   };
   look(Object.values({ ...lines, secretStores: [] }));
   return stores.filter(({ id }) => named.has(id)).map(({ id }) => id);

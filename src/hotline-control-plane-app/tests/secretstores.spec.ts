@@ -249,11 +249,12 @@ test('a new role keeps the settings of an issued certificate that each proxy rea
 
 test('a config keeps its stores when each proxy reads which one issues a certificate', async ({ hotline }) => {
   const main = await hotline.hasSecretStore('main');
+  await hotline.hasSecretStore('names');
   await hotline.hasProxyConfig(
     'prod',
     {},
     {
-      listeners: { apps: { address: 'tcp://:8080' } },
+      listeners: { apps: { address: 'tcp://:8080', connect: { cert: 'sites' } } },
       exporters: [toSource],
       telemetry: ownToSource,
       secretStoreIds: [main],
@@ -263,9 +264,22 @@ test('a config keeps its stores when each proxy reads which one issues a certifi
   await hotline.as('admin');
   await hotline.opensProxyConfig('prod');
   await hotline.press('Change');
+  const tunnels = hotline.page.getByRole('group', { name: /^Tunnels at/ });
+  await expect(tunnels).toContainText('There is no backup for when the secret store is down.');
   await hotline.card('sites').getByLabel('Role in the store', { exact: true }).fill('all-hosts');
   await hotline.press('Review');
   await expect(hotline.rows()).toHaveText('certs › sites › issued › pkiRolevendor-hostsall-hosts');
+
+  await hotline.press('Edit');
+  const sites = hotline.card('sites');
+  await sites.getByRole('button', { name: /^Value source for Issued by/ }).click();
+  await sites.getByRole('menuitemradio', { name: 'Read from a secret store' }).click();
+  await sites.getByLabel('Issued by: secret store').selectOption('names');
+  await sites.getByLabel('Issued by: path of the secret').fill('secret/hotline/issuer');
+  await sites.getByLabel('Issued by: field in the secret').fill('id');
+  await hotline.press('Review');
+  await expect(hotline.row('secretStores › names › openbao › address')).toBeVisible();
+  await expect(hotline.row('secretStores › main › openbao › address')).toHaveCount(0);
 });
 
 test('the key of a certificate that signs others is not read from a secret store', async ({ hotline }) => {
