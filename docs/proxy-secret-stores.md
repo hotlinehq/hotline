@@ -117,7 +117,7 @@ bao write pki/roles/vendor-hosts \
 Your apps must trust `hotline-ca.pem`, and the authority of the fallback too if there is one.
 
 - `allowed_domains` is the list of sites. Apps get no certificate for a site that is not on it, and the fallback does not sign for it either.
-- `require_cn=false` is needed: the proxy names the site only where programs look for it today.
+- `require_cn=false` is needed: a name longer than 64 characters, or an address, does not fit in the old place for it, the common name, so the proxy leaves that empty.
 - The key is always ECDSA P-384.
 - `no_store=true` keeps OpenBao from storing each certificate, as the proxy asks for one per site and day.
 - For vendors called by address, such as `10.1.2.3`, set `allow_ip_sans=true`.

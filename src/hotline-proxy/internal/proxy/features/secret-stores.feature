@@ -349,7 +349,7 @@ Feature: Secret stores, with OpenBao
         | that do not fit                          | problem                    |
         | without the policy of batch signing      | lacks the policy           |
         | that are certificate authorities         | is a certificate authority |
-        | that have already ended                  | and not now                |
+        | that have already ended                  | not valid now              |
         | that are for another key                 | another key                |
         | that are empty                           | it is empty                |
         | that are no certificates                 | does not fit               |

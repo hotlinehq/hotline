@@ -101,9 +101,10 @@ type Vault struct {
 	// when to try again after one could not be.
 	making bool
 	askAt  time.Time
-	// problem is why the last one could not be, as it was logged; empty
-	// after one that could.
+	// problem is why the last one could not be, as it was logged, and
+	// failed the setup it was for; problem is empty after one that could.
 	problem string
+	failed  HourlyKeys
 	// background are the keys being made.
 	background sync.WaitGroup
 }
@@ -162,9 +163,10 @@ func (v *Vault) make(setup HourlyKeys, now time.Time) {
 	v.making = false
 	if err != nil && setup.Authority != nil && setup.Authority.Issued != nil {
 		v.askAt = now.Add(askAgain)
-		// It is tried again every few seconds, and logged once.
-		if problem := err.Error(); problem != v.problem {
-			v.problem = problem
+		// It is tried again every few seconds, and logged once for each
+		// setup, so a new one that does not help either is not silent.
+		if problem := err.Error(); problem != v.problem || !setup.same(v.failed) {
+			v.problem, v.failed = problem, setup
 			v.logger.Warn("no new key to sign the ledger with", "cert", setup.Authority.Name, "problem", problem, "key_in_use_until", v.ends)
 		}
 		return
@@ -308,7 +310,8 @@ func (v *Vault) issued(service string, authority *proxyconfig.Cert, key crypto.S
 	case !slices.ContainsFunc(leaf.Policies, signature.BatchSigningPolicy().Equal):
 		return nil, fmt.Errorf("%w: it lacks the policy %s, which the role must put in", ErrWrongCertificate, signature.BatchSigningPolicy())
 	case made.Before(leaf.NotBefore) || !made.Before(leaf.NotAfter):
-		return nil, fmt.Errorf("%w: it is valid from %s to %s, and not now", ErrWrongCertificate, leaf.NotBefore.UTC().Format(time.RFC3339), leaf.NotAfter.UTC().Format(time.RFC3339))
+		// Without the times, which differ each time it is asked.
+		return nil, fmt.Errorf("%w: it is not valid now, so the clocks of the store and the proxy may differ", ErrWrongCertificate)
 	}
 	return chain, nil
 }

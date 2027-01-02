@@ -316,10 +316,15 @@ func (s *signer) issued(host string, now time.Time) (*tls.Certificate, error) {
 // renewed asks the store for a certificate for host and keeps it in slot,
 // or why there is none. kept is what was there before.
 func (s *signer) renewed(slot slotKey, host string, kept leafSlot, now time.Time) (*tls.Certificate, error) {
+	// Also after a panic, which fails only the handshakes waiting now.
+	defer func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		delete(s.asking, host)
+	}()
 	cert, err := s.ask(host, now)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.asking, host)
 	switch {
 	case err == nil:
 		s.leaves[slot] = leafSlot{host: host, cert: cert}

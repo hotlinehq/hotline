@@ -120,6 +120,22 @@ var _ = Describe("An OpenBao that is down", func() {
 		Expect(sut.Reach()).To(MatchError(proxyconfig.ErrSecretStoreDown))
 	})
 
+	It("is logged once while each new connection to it is reset", func() {
+		sut := forStores()
+		sut.at(sut.serverThatResets())
+		sut.ReachTimes(3)
+		Expect(strings.Count(sut.Log(), "trouble with a secret store")).To(Equal(1))
+		Expect(sut.Log()).To(ContainSubstring("connection reset"))
+	})
+
+	It("is logged with when its certificate ended, not with the time it is now", func() {
+		sut := forStoresOverTLSWithEndedCertificate()
+		sut.ReachTimes(2)
+		Expect(strings.Count(sut.Log(), "trouble with a secret store")).To(Equal(1))
+		Expect(sut.Log()).To(ContainSubstring("has expired or is not yet valid: it is valid from "))
+		Expect(sut.Log()).NotTo(ContainSubstring("current time"))
+	})
+
 	It("is not waited for by a proxy that is still logged in", func() {
 		sut := forStores()
 		Expect(sut.Reach()).To(Succeed())
@@ -516,6 +532,13 @@ func forStoresOverTLS() *storesSUT {
 	return newStoresSUT(&own, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: own.Certificate[0]}))
 }
 
+// forStoresOverTLSWithEndedCertificate is the same with a certificate that
+// ended an hour ago.
+func forStoresOverTLSWithEndedCertificate() *storesSUT {
+	own := (&storesSUT{now: time.Now().Add(-2 * time.Hour)}).certificate("127.0.0.1")
+	return newStoresSUT(&own, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: own.Certificate[0]}))
+}
+
 func newStoresSUT(serverCert *tls.Certificate, cas []byte) *storesSUT {
 	s := &storesSUT{now: time.Now(), log: &lockedBuffer{}, account: filepath.Join(GinkgoT().TempDir(), "token")}
 	s.bao = fakebao.New(s.Now, serverCert)
@@ -571,6 +594,19 @@ func (s *storesSUT) serverThatHangsUp() string {
 	})
 }
 
+// serverThatResets is a server that resets every connection.
+func (s *storesSUT) serverThatResets() string {
+	return s.server(func(w http.ResponseWriter, _ *http.Request) {
+		defer GinkgoRecover()
+		conn, _, err := http.NewResponseController(w).Hijack()
+		Expect(err).NotTo(HaveOccurred())
+		tcp, ok := conn.(*net.TCPConn)
+		Expect(ok).To(BeTrue())
+		Expect(tcp.SetLinger(0)).To(Succeed()) // closing then resets
+		Expect(tcp.Close()).To(Succeed())
+	})
+}
+
 func (*storesSUT) server(answer http.HandlerFunc) string {
 	server := httptest.NewServer(answer)
 	DeferCleanup(server.Close)
@@ -611,7 +647,17 @@ func (s *storesSUT) ReadError(path string) error {
 	return err
 }
 
-func (s *storesSUT) Reach() error  { return s.stores.Reach(s.store) }
+func (s *storesSUT) Reach() error { return s.stores.Reach(s.store) }
+
+// ReachTimes tries to reach the store n times, as often as it is asked while
+// it is down.
+func (s *storesSUT) ReachTimes(n int) {
+	for range n {
+		Expect(s.Reach()).WithOffset(1).To(MatchError(proxyconfig.ErrSecretStoreDown))
+		s.Wait(11 * time.Second)
+	}
+}
+
 func (s *storesSUT) Changed() bool { return s.stores.Changed() }
 
 // Use tells the stores that the config that read last is in use.
